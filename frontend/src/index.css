@@ -1,0 +1,76 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-heritage-night text-slate-100 min-h-screen font-sans;
+    background-image: 
+      radial-gradient(circle at 15% 10%, rgba(245, 158, 11, 0.08) 0%, transparent 40%),
+      radial-gradient(circle at 85% 90%, rgba(5, 150, 105, 0.07) 0%, transparent 45%),
+      linear-gradient(180deg, #0a0e17 0%, #0d131f 100%);
+    background-attachment: fixed;
+  }
+
+  h1, h2, h3 {
+    letter-spacing: -0.02em;
+  }
+}
+
+@layer components {
+  /* Heritage Glassmorphic Card */
+  .card {
+    @apply bg-slate-900/70 backdrop-blur-md border border-amber-500/15 rounded-2xl p-5 shadow-xl transition-all duration-300;
+  }
+  .card:hover {
+    @apply border-amber-500/30 shadow-amber-950/20;
+  }
+
+  /* Royal Saffron & Gold Primary Action */
+  .btn-primary {
+    @apply bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-500 text-slate-950 font-bold py-2 px-4 rounded-xl transition-all shadow-md shadow-amber-900/30 active:scale-95;
+  }
+
+  /* Dark Slate Secondary Button with Subtle Amber Border */
+  .btn-secondary {
+    @apply bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700 hover:border-amber-500/30 py-2 px-3.5 rounded-xl text-sm transition-all;
+  }
+
+  /* Input fields */
+  .input {
+    @apply w-full bg-slate-800/90 border border-slate-700/80 rounded-xl px-4 py-3 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/50 transition-all;
+  }
+
+  .label {
+    @apply text-[11px] text-amber-300/70 uppercase tracking-widest font-semibold mb-1;
+  }
+
+  .metric-value {
+    @apply text-3xl font-extrabold text-white tracking-tight;
+  }
+
+  .metric-label {
+    @apply text-xs text-slate-400 mt-1 font-medium;
+  }
+
+  /* Heritage Badge Pill */
+  .heritage-badge {
+    @apply text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30;
+  }
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #0a0e17;
+}
+::-webkit-scrollbar-thumb {
+  background: #283347;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #d97706;
+}
