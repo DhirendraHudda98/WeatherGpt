@@ -143,10 +143,12 @@ GitHub Actions CI (`.github/workflows/ci.yml`) runs on every push and pull reque
 
 ## Screenshots
 
-- `[INSERT SCREENSHOT: Dashboard page – dark theme]`
+### Dashboard (Dark Theme)
+![Dashboard – Dark Theme](docs/screenshots/dashboard.png)
+
 - `[INSERT SCREENSHOT: Dashboard page – light theme]`
 - `[INSERT SCREENSHOT: Air Quality page with live WeatherMap]`
-- `[INSERT SCREENSHOT: Alerts page – Earthquake & Disasters tab]`
+- `[INSERT SCREENSHOT: Alerts page – Disasters & Flood tab]`
 - `[INSERT SCREENSHOT: 6-Month History & 24-Hour Spray Planner]`
 - `[INSERT SCREENSHOT: AI Assistant page]`
 
@@ -154,7 +156,7 @@ GitHub Actions CI (`.github/workflows/ci.yml`) runs on every push and pull reque
 
 ## Data Sources, Attribution & Disclaimers
 
-- **Data Sources:** Open-Meteo (Forecast, Air Quality, Geocoding, Archive), USGS Earthquake Hazards Program, GDACS (Global Disaster Alert and Coordination System), OpenStreetMap contributors, OpenWeatherMap, Groq, Ollama, and Supabase.
+- **Data Sources:** Open-Meteo (Forecast, Air Quality, Geocoding, Archive, Flood), USGS Earthquake Hazards Program, NDMA SACHET (CAP alerts), OpenStreetMap contributors, OpenWeatherMap, Groq, Ollama, and Supabase.
 - **Limitations & Disclaimers:**
-  - All weather, AQI, earthquake, and GDACS alerts are **automated and unofficial**. Always verify official warnings with **IMD** (`mausam.imd.gov.in`), **INCOIS** (`incois.gov.in`), and **NDMA** (`ndma.gov.in`). Call **112** in an emergency.
-  - **Tsunami Watch (screening)** entries are automated geophysical screenings, **not** confirmed tsunami warnings.
+  - All weather, AQI, earthquake, and disaster alerts are **automated and unofficial**. Always verify official warnings with **IMD** (`mausam.imd.gov.in`), **INCOIS** (`incois.gov.in`), and **NDMA** (`ndma.gov.in`). Call **112** in an emergency.
+  - **Tsunami Flag** entries are automated geophysical screenings, **not** confirmed tsunami warnings.
