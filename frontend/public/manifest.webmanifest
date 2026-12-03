@@ -1,0 +1,18 @@
+{
+  "name": "WeatherGPT — Offline-First AI Weather & Agro Advisory",
+  "short_name": "WeatherGPT",
+  "description": "Offline-first AI weather intelligence, air quality, and agricultural advisory system powered by Open-Meteo and local Ollama LLM.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0e17",
+  "theme_color": "#f59e0b",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/weather-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

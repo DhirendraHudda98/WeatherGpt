@@ -1,228 +1,103 @@
-# 🌤 WeatherGPT — AI Weather Intelligence, Alerts & Agro Advisory System
+# 🌾 WeatherGPT — Offline-First AI Weather & Agro Advisory System
 
-A complete full-stack IoT + AI web application combining Open-Meteo forecast data, live ESP32 sensor readings, Supabase historical storage, and an LLM-powered chat assistant.
+> **100% Software-Based AI Weather Intelligence & Agricultural Advisory Platform**  
+> Works seamlessly both **Online** (live Open-Meteo Forecasts, 6-Month Archive, Air Quality & Cloud LLM) and **Offline** (automatic fallback to `backend/offlineCache.json` + local **Ollama `llama3.2:1b`** inference). No ESP32, Arduino, or physical hardware required.
+
+---
+
+## ✨ Key Features
+
+* **🌐 Hybrid Online-First + Offline-Fallback Architecture**
+  - Uses live **Open-Meteo** APIs & **Groq Cloud LLM** when connected, and seamlessly falls back to `backend/offlineCache.json` + local **Ollama (`llama3.2:1b`)** when offline.
+* **🇮🇳 Whole-India Weather Alerts (`GET /api/india-alerts`)**
+  - Monitors **18 agro-climatic hubs** across 6 Indian regions with IMD-style color-coded alerts (**Red/Severe**, **Orange/High**, **Yellow/Moderate**, **Green/Safe**) including **Thunderstorm/Lightning**, **Frost/Cold Wave**, **Dense Fog**, **Heat-Index Stress**, **Heavy Rain**, **Strong Wind**, and **Dry-Spell/ET0**.
+  - Click any city card to inspect full location coordinates, live metrics, and all active alert descriptions.
+* **📊 Last 6 Months Seasonal Trends & 24-Hour Spray Planner (`/history`)**
+  - Fetches 180-day historical climate data from Open-Meteo Archive (`GET /api/history`), renders monthly rainfall/temperature Recharts, enriches AI context, and includes a **24-Hour Crop Spray Planner** (`SAFE` / `CAUTION` / `AVOID`) + **Print/PDF Report**.
+* **🌾 Mandi Bhav & Weather-Correlated Harvest Advisory (`/mandi`)**
+  - Displays reference Mandi price ranges (`₹ / Quintal`) paired with 72-hour rainfall, humidity, and wind harvest advisories for Wheat, Paddy, Mustard, Tomato, Onion, and Potato.
+* **🗣️ 11 Indian Languages + Voice Input & Audio Output**
+  - Global `🌐` language switcher supporting **English, Hindi, Tamil, Odia, Bengali, Marathi, Telugu, Gujarati, Punjabi, Kannada, and Malayalam** across UI, AI Assistant, Web Speech mic (`STT`), and `🔊 Listen` / `Auto-Read` (`TTS`).
+* **📱 Progressive Web App (PWA) & 3D Glassmorphism Bento UI**
+  - Installable standalone web app (`manifest.webmanifest` + `sw.js`) with code-split React routes and persistent AI chat history.
+* **🌗 Dark & Light Theme (`next-themes` + CSS Variables)**
+  - **How it works**: [ThemeProvider.jsx](frontend/src/components/ThemeProvider.jsx) wraps `next-themes` (`attribute="data-theme"`, `defaultTheme="system"`, `enableSystem`, `enableColorScheme`, `storageKey="theme"`) and syncs `<meta name="theme-color">` (`#070b14` dark / `#f4f6fb` light). [ThemeToggle.jsx](frontend/src/components/ThemeToggle.jsx) renders a `68×34px` Sun/Moon pill switch animated with `motion/react`, a View Transitions circular `clip-path` reveal (`600ms`), and a `"D"` keyboard shortcut (ignored in form inputs).
+  - **Adding a new color variable**: Define the dark default under `:root, [data-theme="dark"]` and the light override under `[data-theme="light"]` in `frontend/src/index.css`, then reference it via `var(--your-token)` in components or charts.
+  - **Testing**: Run `node --test frontend/tests/theme-toggle.test.mjs` and `cd frontend && npm run build`.
 
 ---
 
 ## 📁 Project Structure
 
-```
+```text
 weathergpt/
-├── backend/              Node.js + Express API server
+├── backend/
 │   ├── routes/
-│   │   ├── weather.js    /api/search-city, /api/weather, /api/alerts
-│   │   ├── sensor.js     /api/sensor, /api/sensor/latest, /api/sensor/history
-│   │   └── ai.js         /api/ask  (LLM chat endpoint)
+│   │   ├── weather.js          # /api/search-city, /api/weather, /api/air-quality, /api/history, /api/mandi, /api/india-alerts, /api/cache-status
+│   │   └── ai.js               # /api/ask (Online-first Cloud LLM -> Offline Ollama fallback)
 │   ├── utils/
-│   │   ├── alerts.js     Rule-based alert engine
-│   │   └── supabase.js   Supabase client
-│   ├── server.js
-│   ├── package.json
-│   └── .env.example
-├── frontend/             React + Vite + Tailwind CSS
+│   │   ├── alerts.js           # 10-rule agro & meteorological hazard engine
+│   │   ├── cache.js            # Offline cache manager (backend/offlineCache.json)
+│   │   ├── ollama.js           # Local Ollama client (http://localhost:11434/api/chat)
+│   │   ├── onlineLlm.js        # Online Cloud LLM client
+│   │   └── supabase.js         # Supabase PostgreSQL logging (service-role)
+│   ├── offlineCache.json       # Persistent offline cache (forecast, AQI, 6M history, India alerts)
+│   ├── server.js               # Express entrypoint
+│   └── package.json
+├── frontend/
+│   ├── public/
+│   │   ├── manifest.webmanifest
+│   │   ├── sw.js               # Offline shell service worker
+│   │   └── weather-icon.svg
 │   ├── src/
-│   │   ├── pages/
-│   │   │   ├── Dashboard.jsx
-│   │   │   ├── Forecast.jsx
-│   │   │   ├── SensorPage.jsx
-│   │   │   ├── Assistant.jsx
-│   │   │   └── AlertsPage.jsx
-│   │   ├── components/
-│   │   │   ├── CitySearch.jsx
-│   │   │   ├── WeatherCard.jsx
-│   │   │   ├── ForecastCard.jsx
-│   │   │   ├── SensorCard.jsx
-│   │   │   ├── AlertCard.jsx
-│   │   │   ├── Skeleton.jsx
-│   │   │   └── Charts/WeatherCharts.jsx
-│   │   ├── hooks/
-│   │   │   ├── useWeather.js
-│   │   │   ├── useSensor.js
-│   │   │   └── useChat.js
-│   │   └── utils/weatherCodes.js
-│   ├── package.json
-│   └── vite.config.js
-├── esp32/
-│   └── weather_station.ino   Complete Arduino sketch
-├── supabase/
-│   └── schema.sql            Postgres tables + RLS
-└── README.md
+│   │   ├── components/         # CitySearch, WeatherCard, AlertCard, ForecastCard, AgroPestWidget, Charts, UI Primitives
+│   │   ├── context/            # WeatherContext.jsx (City, Forecast, AQI, Language, Offline state)
+│   │   ├── i18n/               # translations.js (11 Indian languages)
+│   │   ├── pages/              # Dashboard, Forecast, HistoryPage, AirQualityPage, MandiPage, Assistant, OfflineStatusPage, AlertsPage
+│   │   ├── App.jsx             # Lazy-loaded routes & 6-tab Glass Navbar
+│   │   └── index.css           # Dark aurora gradients, Glassmorphism & 3D Bento styles
+│   └── vite.config.js          # Proxy + manualChunks splitting
+└── supabase/
+    └── schema.sql              # user_queries & cached_forecasts tables with RLS
 ```
 
 ---
 
-## ⚡ Quick Start
+## 🚀 Quick Start
 
-### 1. Prerequisites
-- Node.js 18+ ([nodejs.org](https://nodejs.org))
-- A Supabase account ([supabase.com](https://supabase.com)) — free tier is enough
-- A Groq API key ([console.groq.com](https://console.groq.com)) — free tier, no credit card
+### 1. Local Offline LLM (Ollama)
+```powershell
+ollama pull llama3.2:1b
+ollama serve
+```
+*(If running on a laptop with an older 2 GB GPU, set `OLLAMA_LLM_LIBRARY=cpu` for stable CPU inference.)*
 
----
-
-### 2. Supabase Database Setup
-
-1. Go to [supabase.com](https://supabase.com) → New project.
-2. Open **SQL Editor** and paste the contents of `supabase/schema.sql`. Run it.
-3. Go to **Settings → API**:
-   - Copy **Project URL** → `SUPABASE_URL`
-   - Copy **service_role** secret → `SUPABASE_SERVICE_ROLE_KEY`
-
----
-
-### 3. Backend Setup
-
-```bash
+### 2. Backend Server
+```powershell
 cd weathergpt/backend
 npm install
-cp .env.example .env
-# Edit .env — fill in SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GROQ_API_KEY
-npm run dev
+node server.js
 ```
+Backend runs at **http://localhost:3000**.
 
-Backend runs on **http://localhost:3000**
-
----
-
-### 4. Frontend Setup
-
-```bash
+### 3. Frontend App
+```powershell
 cd weathergpt/frontend
 npm install
 npm run dev
 ```
-
-Frontend runs on **http://localhost:5173**
-*(Vite automatically proxies /api calls to localhost:3000)*
+Frontend runs at **http://localhost:5173**.
 
 ---
 
-### 5. ESP32 Setup
+## 🎨 Theme System (Dark / Light Bulb Toggle)
 
-1. Install **Arduino IDE** + ESP32 board support.
-2. Install libraries via Library Manager:
-   - `Adafruit BME280 Library`
-   - `Adafruit Unified Sensor`
-   - `ArduinoJson` (v6)
-3. Open `esp32/weather_station.ino`.
-4. Edit the configuration block at the top:
-   ```cpp
-   const char* WIFI_SSID     = "YOUR_WIFI";
-   const char* WIFI_PASSWORD = "YOUR_PASSWORD";
-   const char* BACKEND_URL   = "http://192.168.1.X:3000/api/sensor";
-   ```
-5. Upload to ESP32. Open Serial Monitor at 115200 baud.
+* All colors are defined as CSS variables in `frontend/src/index.css` under `:root, [data-theme="dark"]` and `[data-theme="light"]` (`--bg`, `--card`, `--metric-bg`, `--text`, `--muted`, `--accent`, `--border`, `--heading-grad`, `--good`, `--moderate`, `--unhealthy`, `--severe`).
+* An inline script in `frontend/index.html` applies `document.documentElement.dataset.theme` before React mounts to prevent theme flash.
+* To add a new theme token, define it in both `[data-theme="dark"]` and `[data-theme="light"]` in `index.css` and reference `var(--your-token)`.
 
----
+## 🚜 Agro Advisory Rules
 
-## 🔌 API Endpoints
+* Thresholds for 48h Spray Window (`SPRAY_MAX_WIND_KMH`, `SPRAY_MAX_RAIN_PROB`, `SPRAY_MAX_TEMP_C`), Irrigation (`IRRIGATION_RAIN_SKIP_MM`, `IRRIGATION_HIGH_ET0_MM`), and Harvest (`HARVEST_DRY_RAIN_MAX_MM`) live in `frontend/src/utils/agroRules.js` (`AGRO_THRESHOLDS`).
+* Tune any threshold in `AGRO_THRESHOLDS` without modifying UI components.
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/search-city?city=Delhi` | Geocoding — returns top 5 city matches |
-| GET | `/api/weather?lat=28.61&lon=77.23&days=7` | Forecast + sensor + alerts |
-| GET | `/api/alerts?lat=28.61&lon=77.23` | Rule-based weather alerts only |
-| POST | `/api/sensor` | ESP32 posts sensor JSON |
-| GET | `/api/sensor/latest` | Latest sensor reading |
-| GET | `/api/sensor/history?range=24h` | History (24h / 7d / 30d) |
-| POST | `/api/ask` | AI chat — `{ question, city, lat, lon }` |
-
----
-
-## 🤖 LLM Provider Options
-
-Edit `LLM_PROVIDER` in `backend/.env`:
-
-| Provider | Key | Model | Free Tier |
-|----------|-----|-------|-----------|
-| `groq` | `GROQ_API_KEY` | llama3-8b-8192 | ✅ Yes |
-| `openai` | `OPENAI_API_KEY` | gpt-4o-mini | 💳 Credit |
-| `gemini` | `GEMINI_API_KEY` | gemini-1.5-flash | ✅ Yes |
-
----
-
-## 🌡 Hardware Wiring
-
-| ESP32 Pin | Component |
-|-----------|-----------|
-| 3.3V | BME280 VCC |
-| GND | BME280 GND |
-| GPIO21 (SDA) | BME280 SDA |
-| GPIO22 (SCL) | BME280 SCL |
-| GPIO34 | Rain gauge signal (INPUT_PULLUP) |
-| GND | Rain gauge GND |
-
----
-
-## 🚀 Deployment
-
-### Backend (Render / Railway)
-
-1. Push `weathergpt/backend` to a GitHub repo.
-2. Create a **Web Service** on [render.com](https://render.com) or [railway.app](https://railway.app).
-3. Set **Build command**: `npm install`
-4. Set **Start command**: `node server.js`
-5. Add all environment variables from `.env`.
-
-### Frontend (Vercel / Netlify)
-
-1. Push `weathergpt/frontend` to GitHub.
-2. Import on [vercel.com](https://vercel.com).
-3. Create a `.env` in Vercel with:
-   ```
-   VITE_API_URL=https://your-backend-url.onrender.com
-   ```
-4. Update `vite.config.js` proxy OR set `VITE_API_URL` in `src/hooks/useWeather.js`.
-
----
-
-## 🧪 Testing
-
-### Manual API tests (curl)
-
-```bash
-# City search
-curl "http://localhost:3000/api/search-city?city=Mumbai"
-
-# Weather forecast
-curl "http://localhost:3000/api/weather?lat=19.07&lon=72.87&days=7"
-
-# Simulate ESP32 POST
-curl -X POST http://localhost:3000/api/sensor \
-  -H "Content-Type: application/json" \
-  -d '{"device_id":"weather_station_01","temperature":29.4,"humidity":68,"pressure":1008.2,"rain_mm":3.5}'
-
-# Sensor latest
-curl "http://localhost:3000/api/sensor/latest"
-
-# AI chat
-curl -X POST http://localhost:3000/api/ask \
-  -H "Content-Type: application/json" \
-  -d '{"question":"Will it rain tomorrow?","city":"Delhi","lat":28.61,"lon":77.23}'
-
-# Alerts
-curl "http://localhost:3000/api/alerts?lat=28.61&lon=77.23"
-```
-
----
-
-## 🔮 Future Improvements
-
-1. **PWA support** — offline caching via service worker
-2. **IMD alert integration** — scrape/parse official India Meteorological Department bulletins
-3. **Push notifications** — alert users via browser notifications or Telegram bot
-4. **Multiple devices** — device selector dropdown in sensor page
-5. **ML crop disease prediction** — combine humidity + temperature + rainfall into disease risk model
-6. **Map view** — Leaflet map showing city pin and sensor location
-7. **User authentication** — Supabase Auth for personalized saved cities and history
-8. **Deep-sleep ESP32** — battery-powered sensor with deep sleep between readings
-9. **Soil moisture sensor** — capacitive sensor reading integrated into sensor page
-10. **WebSocket live updates** — real-time sensor data push without polling
-
----
-
-## 📄 License
-
-MIT — free for college projects, hackathons, and portfolios.
-
-Weather data: [Open-Meteo](https://open-meteo.com) (CC BY 4.0, free for non-commercial use — no API key required)

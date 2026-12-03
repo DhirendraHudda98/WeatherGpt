@@ -1,49 +1,33 @@
-import { useState, useEffect } from "react";
-import CitySearch from "../components/CitySearch.jsx";
-import ForecastCard from "../components/ForecastCard.jsx";
-import { TemperatureChart, RainfallChart, WindChart, HumidityChart } from "../components/Charts/WeatherCharts.jsx";
-import { CardSkeleton, ErrorBox } from "../components/Skeleton.jsx";
-import { useWeather } from "../hooks/useWeather.js";
-import { useSensor } from "../hooks/useSensor.js";
-import { getWeatherInfo, formatDate, formatTime } from "../utils/weatherCodes.js";
-
-const DEFAULT_CITY = { name: "Delhi", admin1: "Delhi", lat: 28.61, lon: 77.23 };
+import React, { useState } from "react";
+import { Link } from "react-router-dom";
+import { useWeatherContext } from "../context/WeatherContext.jsx";
+import { getWeatherInfo, formatDate, formatTime, windDirection } from "../utils/weatherCodes.js";
+import {
+  HourlyTemperatureChart,
+  HourlyHumidityChart,
+  HourlyRainfallChart,
+  WeeklyRainfallChart,
+  WeeklyTempMinMaxChart,
+} from "../components/Charts/WeatherCharts.jsx";
 
 export default function Forecast() {
-  const [city, setCity] = useState(() => {
-    try {
-      const saved = localStorage.getItem("weathergpt_city");
-      return saved ? JSON.parse(saved) : DEFAULT_CITY;
-    } catch {
-      return DEFAULT_CITY;
-    }
-  });
+  const {
+    city,
+    weatherData,
+    forecastDays,
+    setForecastDays,
+    loading,
+    error,
+    isOffline,
+    lastUpdated,
+  } = useWeatherContext();
 
-  const [days, setDays] = useState(7);
   const [selectedDay, setSelectedDay] = useState(0);
-  const [activeChart, setActiveChart] = useState("all");
-  const [locating, setLocating] = useState(false);
-  const [aiBrief, setAiBrief] = useState(null);
-  const [aiLoading, setAiLoading] = useState(false);
+  const [activeChartTab, setActiveChartTab] = useState("temperature");
 
-  const { weather, loading, error, fetchWeather } = useWeather();
-  const { latest: sensor } = useSensor();
+  const daily = weatherData?.daily;
+  const hourly = weatherData?.hourly;
 
-  useEffect(() => {
-    fetchWeather(city.lat, city.lon, days);
-    setSelectedDay(0);
-    setAiBrief(null);
-    try {
-      localStorage.setItem("weathergpt_city", JSON.stringify(city));
-    } catch {
-      // ignore storage error
-    }
-  }, [city, days, fetchWeather]);
-
-  const hourly = weather?.forecast?.hourly;
-  const daily = weather?.forecast?.daily;
-
-  // Selected day data
   const dayIndex = daily?.time && selectedDay < daily.time.length ? selectedDay : 0;
   const selectedDate = daily?.time?.[dayIndex];
   const maxT = daily?.temperature_2m_max?.[dayIndex];
@@ -57,367 +41,304 @@ export default function Forecast() {
   const wCode = daily?.weather_code?.[dayIndex] ?? 0;
   const wInfo = getWeatherInfo(wCode);
 
-  // Agro & Safety Advisories
-  const spraySafe = windM < 20 && rainSum < 2 && rainProb < 40;
-  const irrigationAdvice =
-    rainSum >= 5
-      ? "Skip irrigation: Sufficient rainfall expected to replenish soil."
-      : rainSum > 0
-      ? "Light showers expected: Check soil moisture before irrigating."
-      : maxT >= 34
-      ? "Dry & warm: Schedule irrigation in early morning or evening to prevent evaporation."
-      : "Standard irrigation schedule recommended.";
-
-  const heatAdvice =
-    maxT >= 40
-      ? "Extreme Heat: Suspend strenuous field work between 12 PM - 4 PM."
-      : maxT >= 36
-      ? "High Temperature: Ensure hydration and shade for workers and livestock."
-      : "Comfortable thermal conditions for outdoor activities.";
-
-  // Slice hourly sequence for the selected day
+  // 24-hour hourly sequence for selected day
   const hourlyStart = dayIndex * 24;
   const hourlySlice = hourly?.time ? hourly.time.slice(hourlyStart, hourlyStart + 24) : [];
 
-  // GPS Location Tracking
-  function handleUseMyLocation() {
-    if (!navigator.geolocation) {
-      alert("Geolocation is not supported by your browser");
-      return;
-    }
-    setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude, longitude } = pos.coords;
-        let cityName = "My Location";
-        let admin1 = "";
-        try {
-          const res = await fetch(
-            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`
-          );
-          if (res.ok) {
-            const data = await res.json();
-            cityName = data.locality || data.city || data.principalSubdivision || "My Location";
-            admin1 = data.principalSubdivision || "";
-          }
-        } catch {
-          // fallback
-        }
-        setCity({
-          name: cityName,
-          admin1,
-          lat: latitude,
-          lon: longitude,
-          timezone: "auto",
-        });
-        setLocating(false);
-      },
-      () => {
-        setLocating(false);
-        alert("Location access denied or unavailable.");
-      },
-      { timeout: 10000, enableHighAccuracy: true }
-    );
-  }
-
-  // AI Briefing Generator
-  async function generateAiBriefing() {
-    setAiLoading(true);
-    try {
-      const res = await fetch("/api/ask", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          question: `Give a concise 3-bullet forecast briefing for ${days} days in ${city.name}. Highlight rain risk, temperature trends, and practical agro/travel advice.`,
-          city: city.name,
-          lat: city.lat,
-          lon: city.lon,
-        }),
-      });
-      const data = await res.json();
-      setAiBrief(res.ok ? data.answer : `Notice: ${data.error}`);
-    } catch (e) {
-      setAiBrief(`Error connecting to AI: ${e.message}`);
-    } finally {
-      setAiLoading(false);
-    }
-  }
-
-  const totalRain = daily?.precipitation_sum ? daily.precipitation_sum.reduce((a, b) => a + (b || 0), 0).toFixed(1) : 0;
-  const highestTemp = daily?.temperature_2m_max ? Math.max(...daily.temperature_2m_max).toFixed(1) : 0;
-  const lowestTemp = daily?.temperature_2m_min ? Math.min(...daily.temperature_2m_min).toFixed(1) : 0;
-
   return (
     <div className="space-y-6">
-      {/* Header & Location Tracking */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* Header with 3, 7, 16 day selector */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-800">
         <div>
-          <h1 className="text-3xl font-bold text-white flex items-center gap-2">
-            <span>📅 Weather Forecast & Agro Outlook</span>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white flex items-center gap-2">
+            <span>📅</span>
+            <span>Multi-Day Forecast Intelligence</span>
           </h1>
-          <p className="text-slate-400 text-sm mt-1">
-            Viewing forecast for: <span className="text-blue-300 font-semibold">{city.name}</span>
-            {city.admin1 && <span>, {city.admin1}</span>}
-            <span className="text-slate-500 ml-2">({city.lat.toFixed(2)}°, {city.lon.toFixed(2)}°)</span>
+          <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+            {city.name} · Coordinates: {Number(city.latitude).toFixed(2)}°, {Number(city.longitude).toFixed(2)}°
+            {isOffline && " · Offline Cached Forecast"}
           </p>
         </div>
 
-        <button
-          onClick={handleUseMyLocation}
-          disabled={locating}
-          className="btn-secondary self-start md:self-auto flex items-center gap-2 border border-emerald-600/40 text-emerald-300 hover:bg-emerald-950/40"
-        >
-          <span>{locating ? "📡" : "📍"}</span>
-          <span>{locating ? "Detecting GPS…" : "Track My Location"}</span>
-        </button>
-      </div>
-
-      {/* City Search Bar */}
-      <CitySearch onSelectCity={setCity} />
-
-      {/* Range Filter Buttons, AI Trigger & Trends */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2">
+        {/* Days Selector: 3, 7, 16 days + 6M Trends link */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <Link
+            to="/history"
+            className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5"
+          >
+            <span>📊</span>
+            <span>6M Seasonal Trends</span>
+          </Link>
+          <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700/80 p-1 rounded-2xl self-start sm:self-auto shadow-inner">
+          <span className="text-xs text-slate-400 px-2 font-medium">Horizon:</span>
           {[3, 7, 16].map((d) => (
             <button
               key={d}
-              className={d === days ? "btn-primary shadow-lg shadow-blue-600/30" : "btn-secondary"}
-              onClick={() => setDays(d)}
+              onClick={() => {
+                setForecastDays(d);
+                setSelectedDay(0);
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                forecastDays === d
+                  ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-950/40"
+                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-800"
+              }`}
             >
-              {d}-Day Forecast
+              {d} Days
             </button>
           ))}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={generateAiBriefing}
-            disabled={aiLoading}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-1.5 px-3 rounded-xl text-xs flex items-center gap-1.5 transition-colors shadow-md"
-          >
-            <span>{aiLoading ? "⏳" : "✨"}</span>
-            <span>{aiLoading ? "Analyzing…" : "Generate AI Brief"}</span>
-          </button>
-
-          {daily && (
-            <div className="hidden sm:flex items-center gap-2 text-xs bg-slate-800/80 border border-slate-700 px-3 py-1.5 rounded-xl text-slate-300">
-              <span>🌧 Total Rain: <strong className="text-blue-300">{totalRain} mm</strong></span>
-              <span>•</span>
-              <span>🌡 Peak: <strong className="text-orange-300">{highestTemp}°C</strong></span>
-            </div>
-          )}
+          </div>
         </div>
       </div>
 
-      {/* AI Forecast Briefing Panel */}
-      {aiBrief && (
-        <div className="card bg-indigo-950/30 border-indigo-700/50 p-4 animate-fadeIn">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
-              <span>🤖</span> <span>AI Weather Intelligence Briefing</span>
-            </span>
-            <button onClick={() => setAiBrief(null)} className="text-slate-400 hover:text-white text-xs">✕ Close</button>
-          </div>
-          <p className="text-slate-200 text-sm leading-relaxed whitespace-pre-line">{aiBrief}</p>
+      {loading && !weatherData && (
+        <div className="p-8 text-center text-slate-400 animate-pulse">
+          Loading {forecastDays}-day meteorological forecast…
         </div>
       )}
 
-      {loading && <CardSkeleton />}
-      {error && <ErrorBox message={error} />}
+      {error && !weatherData && (
+        <div className="p-4 bg-rose-950/50 border border-rose-800 text-rose-300 rounded-2xl text-sm">
+          ⚠️ {error}
+        </div>
+      )}
 
-      {weather && !loading && daily && (
+      {weatherData && (
         <>
-          {/* Daily Outlook Cards Carousel */}
-          <ForecastCard
-            daily={daily}
-            selectedDayIndex={selectedDay}
-            onSelectDay={(idx) => setSelectedDay(idx)}
-          />
+          {/* Daily Cards Horizontal Carousel */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs uppercase tracking-wider text-slate-400 font-bold">
+                Select a day for hourly timeline & agro advice:
+              </span>
+              <span className="text-xs text-amber-400 font-semibold">
+                Viewing Day {dayIndex + 1} of {daily?.time?.length || forecastDays}
+              </span>
+            </div>
 
-          {/* Deep-Dive Day Analysis Card */}
-          <div className="card bg-gradient-to-br from-slate-800 via-slate-850 to-slate-900 border-blue-500/30 shadow-xl">
-            <div className="flex flex-col md:flex-row md:items-center justify-between pb-4 border-b border-slate-700/80 gap-3">
-              <div>
-                <span className="text-xs uppercase tracking-wider text-blue-400 font-semibold">
-                  Detailed Day Analysis {dayIndex === 0 && "(Today)"}
-                </span>
-                <h2 className="text-2xl font-bold text-white mt-0.5">
-                  {formatDate(selectedDate)}
-                </h2>
-              </div>
-              <div className="flex items-center gap-3 bg-slate-700/40 px-4 py-2 rounded-2xl border border-slate-600/40">
-                <span className="text-3xl">{wInfo.emoji}</span>
+            <div className="flex gap-3 overflow-x-auto pb-3 scrollbar-thin">
+              {daily?.time?.map((dateStr, idx) => {
+                const info = getWeatherInfo(daily.weather_code?.[idx]);
+                const isSelected = dayIndex === idx;
+                return (
+                  <button
+                    key={dateStr}
+                    onClick={() => setSelectedDay(idx)}
+                    className={`flex-shrink-0 w-36 text-left p-3.5 rounded-2xl border transition-all ${
+                      isSelected
+                        ? "bg-amber-950/40 border-amber-500 ring-2 ring-amber-500/40 -translate-y-1 shadow-lg shadow-amber-950/30"
+                        : "bg-slate-900/80 border-slate-800 hover:border-slate-700 hover:bg-slate-850"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className={`text-xs font-bold uppercase ${isSelected ? "text-amber-300" : "text-slate-400"}`}>
+                        {formatDate(dateStr)}
+                      </p>
+                      <span className="text-xl">{info.emoji}</span>
+                    </div>
+
+                    <div className="flex items-baseline gap-1 my-2">
+                      <span className="text-xl font-black text-white">
+                        {Math.round(daily.temperature_2m_max[idx])}°
+                      </span>
+                      <span className="text-xs text-slate-400">
+                        / {Math.round(daily.temperature_2m_min[idx])}°
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-slate-300 font-medium truncate mb-2">
+                      {info.label}
+                    </p>
+
+                    <div className="space-y-1 text-[11px] text-slate-400 border-t border-slate-800 pt-2">
+                      <div className="flex justify-between">
+                        <span>Rain:</span>
+                        <span className="text-sky-300 font-semibold">
+                          {daily.precipitation_sum[idx] ?? 0} mm
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Prob:</span>
+                        <span className="text-indigo-300 font-semibold">
+                          {daily.precipitation_probability_max?.[idx] ?? 0}%
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Wind:</span>
+                        <span className="text-slate-200">
+                          {Math.round(daily.wind_speed_10m_max[idx])} km/h
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>UV:</span>
+                        <span className="text-amber-300">
+                          {daily.uv_index_max?.[idx] ?? "—"}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Detailed Day Summary Card */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-800">
+              <div className="flex items-center gap-3">
+                <span className="text-4xl">{wInfo.emoji}</span>
                 <div>
-                  <p className="font-semibold text-white leading-tight">{wInfo.label}</p>
-                  <p className="text-xs text-slate-400">High: {maxT}°C · Low: {minT}°C</p>
+                  <h3 className="text-lg sm:text-xl font-bold text-white">
+                    {formatDate(selectedDate)} — {wInfo.label}
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Day {dayIndex + 1} Detailed Meteorological Parameters
+                  </p>
                 </div>
+              </div>
+
+              <div className="flex gap-4 items-center text-xs text-slate-300">
+                <span>🌅 Sunrise: <strong className="text-amber-300">{formatTime(sunrise)}</strong></span>
+                <span>🌇 Sunset: <strong className="text-rose-300">{formatTime(sunset)}</strong></span>
               </div>
             </div>
 
-            {/* Metric Chips */}
+            {/* Metrics Row */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-4">
-              <div className="bg-slate-750/60 p-3 rounded-xl border border-slate-700/50">
-                <p className="text-xs text-slate-400">Rainfall</p>
-                <p className="text-lg font-bold text-blue-300">{rainSum} mm</p>
-                <p className="text-xs text-slate-500">{rainProb}% chance</p>
+              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+                <span className="text-xs text-slate-400">Temperature Span</span>
+                <p className="text-lg font-bold text-white mt-1">
+                  {minT}°C <span className="text-slate-400 font-normal">to</span> {maxT}°C
+                </p>
               </div>
-
-              <div className="bg-slate-750/60 p-3 rounded-xl border border-slate-700/50">
-                <p className="text-xs text-slate-400">Max Wind</p>
-                <p className="text-lg font-bold text-slate-200">{windM} km/h</p>
-                <p className="text-xs text-slate-500">{windM > 35 ? "Gusty" : "Gentle/Moderate"}</p>
+              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+                <span className="text-xs text-slate-400">Total Rainfall</span>
+                <p className="text-lg font-bold text-sky-400 mt-1">
+                  {rainSum} mm <span className="text-xs text-slate-400 font-normal">({rainProb}% max)</span>
+                </p>
               </div>
-
-              <div className="bg-slate-750/60 p-3 rounded-xl border border-slate-700/50">
-                <p className="text-xs text-slate-400">UV Index</p>
-                <p className="text-lg font-bold text-yellow-400">{uvM ?? "—"} / 11</p>
-                <p className="text-xs text-slate-500">{uvM >= 8 ? "Very High" : uvM >= 6 ? "High" : "Moderate/Low"}</p>
+              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+                <span className="text-xs text-slate-400">Peak Wind Speed</span>
+                <p className="text-lg font-bold text-amber-300 mt-1">
+                  {windM} km/h
+                </p>
               </div>
-
-              <div className="bg-slate-750/60 p-3 rounded-xl border border-slate-700/50">
-                <p className="text-xs text-slate-400">Sun Timings</p>
-                <p className="text-xs font-semibold text-orange-300 mt-1">🌅 {formatTime(sunrise)}</p>
-                <p className="text-xs font-semibold text-orange-400 mt-0.5">🌇 {formatTime(sunset)}</p>
+              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+                <span className="text-xs text-slate-400">Solar UV Index</span>
+                <p className="text-lg font-bold text-orange-400 mt-1">
+                  {uvM} / 12
+                </p>
               </div>
             </div>
 
-            {/* Agro Advisories for Selected Day */}
-            <div className="mt-4 pt-4 border-t border-slate-700/80">
-              <h3 className="text-sm font-semibold text-slate-300 mb-2.5 flex items-center gap-1.5">
-                <span>🌾</span> <span>Smart Agro & Outdoor Advisories for this Day:</span>
-              </h3>
-              <div className="grid gap-2.5 md:grid-cols-3 text-xs">
-                <div className={`p-3 rounded-xl border ${spraySafe ? "bg-emerald-950/20 border-emerald-800/60 text-emerald-200" : "bg-amber-950/20 border-amber-800/60 text-amber-200"}`}>
-                  <p className="font-semibold mb-1">🌿 Pesticide / Foliar Spray</p>
-                  <p>{spraySafe ? "Safe to spray crops. Low wind and minimal precipitation risk." : "Caution: Wind or rain may wash away chemical spray."}</p>
-                </div>
-
-                <div className="p-3 rounded-xl border bg-blue-950/20 border-blue-800/60 text-blue-200">
-                  <p className="font-semibold mb-1">💧 Irrigation Guidance</p>
-                  <p>{irrigationAdvice}</p>
-                </div>
-
-                <div className="p-3 rounded-xl border bg-slate-700/30 border-slate-600/50 text-slate-300">
-                  <p className="font-semibold mb-1">☀️ Outdoor Work & Safety</p>
-                  <p>{heatAdvice}</p>
-                </div>
+            {/* Agro Spray & Field Feasibility Advisory */}
+            <div className="bg-slate-950/50 border border-slate-800 rounded-2xl p-4 text-xs leading-relaxed flex items-start gap-2.5">
+              <span className="text-xl">🚜</span>
+              <div>
+                <span className="font-bold text-amber-300">Field Operations & Spray Feasibility: </span>
+                {windM > 25 ? (
+                  <span className="text-rose-300">
+                    High wind speeds ({windM} km/h) make foliar pesticide or herbicide spraying unsafe due to high spray drift. Postpone spraying.
+                  </span>
+                ) : rainSum > 5 ? (
+                  <span className="text-amber-300">
+                    Expected rain of {rainSum} mm will wash away chemical applications. Withhold pesticide and fertilizer applications.
+                  </span>
+                ) : (
+                  <span className="text-emerald-300">
+                    Conditions are optimal for open-field crop spraying, irrigation, and tractor field work. Low drift and no wash-off risk.
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Interactive Chart Section with View Toggles */}
+          {/* 24-Hour Hourly Timeline for Selected Day */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl">
+            <h3 className="text-sm sm:text-base font-bold text-white mb-3 flex items-center justify-between">
+              <span>🕒 24-Hour Hourly Sequence ({formatDate(selectedDate)})</span>
+              <span className="text-xs text-slate-400 font-normal">Scroll horizontally →</span>
+            </h3>
+
+            <div className="flex gap-2.5 overflow-x-auto pb-2 scrollbar-thin">
+              {hourlySlice.map((timeStr, i) => {
+                const idx = hourlyStart + i;
+                const timeLabel = timeStr.slice(11, 16);
+                const t = hourly.temperature_2m[idx];
+                const hum = hourly.relative_humidity_2m[idx];
+                const r = hourly.precipitation[idx] ?? 0;
+                const rProb = hourly.precipitation_probability ? hourly.precipitation_probability[idx] : 0;
+                const w = hourly.wind_speed_10m[idx];
+                const code = hourly.weather_code ? hourly.weather_code[idx] : 0;
+                const hInfo = getWeatherInfo(code);
+
+                return (
+                  <div
+                    key={timeStr}
+                    className="flex-shrink-0 w-24 bg-slate-950/60 border border-slate-800 rounded-2xl p-2.5 text-center flex flex-col justify-between"
+                  >
+                    <span className="text-xs font-semibold text-slate-400">{timeLabel}</span>
+                    <span className="text-xl my-1">{hInfo.emoji}</span>
+                    <span className="text-sm font-bold text-white">{Math.round(t)}°C</span>
+                    <div className="text-[10px] text-slate-400 space-y-0.5 mt-2 border-t border-slate-800 pt-1.5">
+                      <p className="text-sky-300">{r > 0 ? `${r}mm` : `${rProb}%`}</p>
+                      <p>{hum}% hum</p>
+                      <p>{Math.round(w)} km/h</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Charts Section with Tab Switcher */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-white">📊 Forecast Charts</h2>
-              <div className="flex gap-1.5 text-xs">
-                {["all", "temp", "rain", "wind", "humidity"].map((tab) => (
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                <span>📈</span>
+                <span>Forecast Analytics & Charts</span>
+              </h2>
+
+              <div className="flex gap-1.5 bg-slate-900 border border-slate-800 p-1 rounded-xl">
+                {[
+                  { id: "temperature", label: "24h Temperature" },
+                  { id: "humidity", label: "24h Humidity" },
+                  { id: "rainfall", label: "24h Rainfall" },
+                  { id: "weekly-temp", label: "Weekly Temp Trend" },
+                  { id: "weekly-rain", label: "Weekly Rainfall" },
+                ].map((tab) => (
                   <button
-                    key={tab}
-                    onClick={() => setActiveChart(tab)}
-                    className={`px-3 py-1 rounded-lg capitalize transition-colors ${
-                      activeChart === tab ? "bg-blue-600 text-white" : "bg-slate-800 text-slate-400 hover:text-white"
+                    key={tab.id}
+                    onClick={() => setActiveChartTab(tab.id)}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                      activeChartTab === tab.id
+                        ? "bg-amber-500 text-slate-950 font-bold"
+                        : "text-slate-400 hover:text-slate-200"
                     }`}
                   >
-                    {tab}
+                    {tab.label}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="grid gap-5 lg:grid-cols-2">
-              {(activeChart === "all" || activeChart === "temp") && (
-                <TemperatureChart hourly={hourly} sensor={sensor} dayIndex={dayIndex} />
+            {/* Display Active Chart */}
+            <div>
+              {activeChartTab === "temperature" && (
+                <HourlyTemperatureChart hourly={hourly} dayIndex={dayIndex} />
               )}
-              {(activeChart === "all" || activeChart === "rain") && (
-                <RainfallChart daily={daily} />
+              {activeChartTab === "humidity" && (
+                <HourlyHumidityChart hourly={hourly} dayIndex={dayIndex} />
               )}
-              {(activeChart === "all" || activeChart === "wind") && (
-                <WindChart hourly={hourly} dayIndex={dayIndex} />
+              {activeChartTab === "rainfall" && (
+                <HourlyRainfallChart hourly={hourly} dayIndex={dayIndex} />
               )}
-              {(activeChart === "all" || activeChart === "humidity") && (
-                <HumidityChart hourly={hourly} dayIndex={dayIndex} />
+              {activeChartTab === "weekly-temp" && (
+                <WeeklyTempMinMaxChart daily={daily} />
               )}
-            </div>
-          </div>
-
-          {/* Hourly Breakdown Table for Selected Day */}
-          {hourly && hourlySlice.length > 0 && (
-            <div className="card overflow-x-auto">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-semibold text-white">
-                  🕐 Hourly Timeline ({formatDate(selectedDate)})
-                </h2>
-                <span className="text-xs text-slate-400">24-hour sequence</span>
-              </div>
-              <table className="w-full text-sm text-slate-300 min-w-[620px]">
-                <thead>
-                  <tr className="text-slate-500 text-xs uppercase border-b border-slate-700 text-center">
-                    <th className="pb-2 text-left pl-2">Time</th>
-                    <th className="pb-2">Temp</th>
-                    <th className="pb-2">Rain Prob</th>
-                    <th className="pb-2">Rain</th>
-                    <th className="pb-2">Humidity</th>
-                    <th className="pb-2">Wind</th>
-                    <th className="pb-2 text-right pr-2">Condition</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {hourlySlice.map((time, idx) => {
-                    const globalIdx = hourlyStart + idx;
-                    const code = hourly.weather_code[globalIdx];
-                    const info = getWeatherInfo(code);
-                    const prob = hourly.precipitation_probability[globalIdx] ?? 0;
-                    return (
-                      <tr key={time} className="border-b border-slate-800/80 hover:bg-slate-700/30 text-center">
-                        <td className="py-2.5 text-left pl-2 text-blue-300 font-medium">
-                          {time.slice(11, 16)}
-                        </td>
-                        <td className="py-2.5 font-semibold text-white">
-                          {hourly.temperature_2m[globalIdx]}°C
-                        </td>
-                        <td className="py-2.5 text-indigo-300">
-                          <span className={`px-2 py-0.5 rounded-full ${prob > 50 ? "bg-indigo-900/60 font-semibold" : ""}`}>
-                            {prob}%
-                          </span>
-                        </td>
-                        <td className="py-2.5 text-blue-300">
-                          {hourly.precipitation[globalIdx] > 0 ? `${hourly.precipitation[globalIdx]} mm` : "—"}
-                        </td>
-                        <td className="py-2.5 text-slate-300">
-                          {hourly.relative_humidity_2m[globalIdx]}%
-                        </td>
-                        <td className="py-2.5 text-slate-300">
-                          {hourly.wind_speed_10m[globalIdx]} km/h
-                        </td>
-                        <td className="py-2.5 text-right pr-2 text-slate-200">
-                          <span className="mr-1">{info.emoji}</span>
-                          <span className="text-xs">{info.label}</span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Location Map View */}
-          <div className="card">
-            <h2 className="text-lg font-semibold text-white mb-3 flex items-center gap-2">
-              <span>🗺️ Geographical Radar & Map View</span>
-              <span className="text-xs font-normal text-slate-400">({city.lat.toFixed(4)}, {city.lon.toFixed(4)})</span>
-            </h2>
-            <div className="rounded-xl overflow-hidden border border-slate-700 h-[280px]">
-              <iframe
-                title="OpenStreetMap location"
-                width="100%"
-                height="100%"
-                frameBorder="0"
-                scrolling="no"
-                marginHeight="0"
-                marginWidth="0"
-                src={`https://www.openstreetmap.org/export/embed.html?bbox=${city.lon - 0.08}%2C${city.lat - 0.08}%2C${city.lon + 0.08}%2C${city.lat + 0.08}&layer=mapnik&marker=${city.lat}%2C${city.lon}`}
-              />
+              {activeChartTab === "weekly-rain" && (
+                <WeeklyRainfallChart daily={daily} />
+              )}
             </div>
           </div>
         </>

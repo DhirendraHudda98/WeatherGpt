@@ -1,289 +1,346 @@
 import { Router } from "express";
-import fetch from "node-fetch";
-import { supabase } from "../utils/supabase.js";
+import { askOnlineLLM } from "../utils/onlineLlm.js";
+import { askOllama, checkOllamaStatus } from "../utils/ollama.js";
+import { readOfflineCache } from "../utils/cache.js";
+import { logUserQuery, fetchRecentQueries } from "../utils/supabase.js";
 import { generateAlerts } from "../utils/alerts.js";
+
+const NON_CITY_WORDS = new Set([
+  "today", "tomorrow", "tonight", "yesterday", "morning", "evening", "afternoon", "night",
+  "rain", "weather", "forecast", "crops", "crop", "farm", "farming", "field", "fields",
+  "irrigation", "spraying", "spray", "harvest", "harvesting", "wind", "heat", "cold",
+  "humidity", "winter", "summer", "monsoon", "india", "hindi", "english", "tamil", "odia",
+  "this", "next", "week", "month", "months", "days", "hours", "outdoor", "exercise", "air",
+]);
+
+function extractMentionedCity(question) {
+  const match = question.match(/\b(?:in|for|at|of|about)\s+([a-zA-Z]{3,}(?:\s+[a-zA-Z]{3,})?)/i);
+  if (!match) return null;
+  const candidate = match[1].trim();
+  const firstWord = candidate.split(/\s+/)[0].toLowerCase();
+  if (NON_CITY_WORDS.has(firstWord)) return null;
+  // Use first word if second word is a stop/weather word
+  const parts = candidate.split(/\s+/);
+  if (parts.length === 2 && NON_CITY_WORDS.has(parts[1].toLowerCase())) {
+    return parts[0];
+  }
+  return candidate;
+}
+
+async function fetchCityContextOnTheFly(cityName) {
+  try {
+    const controller = new AbortController();
+    const t = setTimeout(() => controller.abort(), 5000);
+    const geoRes = await fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=en&format=json`,
+      { signal: controller.signal }
+    );
+    clearTimeout(t);
+    if (!geoRes.ok) return null;
+    const geoData = await geoRes.json();
+    const place = geoData.results?.[0];
+    if (!place) return null;
+
+    const { latitude, longitude, name, admin1, country } = place;
+    const forecastUrl =
+      `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}` +
+      `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,surface_pressure,uv_index` +
+      `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,uv_index_max,et0_fao_evapotranspiration` +
+      `&forecast_days=7&timezone=auto`;
+    const aqUrl =
+      `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${latitude}&longitude=${longitude}` +
+      `&current=us_aqi,european_aqi,pm2_5,pm10&timezone=auto`;
+
+    const [fRes, aRes] = await Promise.all([fetch(forecastUrl), fetch(aqUrl).catch(() => null)]);
+    if (!fRes.ok) return null;
+    const forecast = await fRes.json();
+    const airQuality = aRes && aRes.ok ? await aRes.json() : null;
+    const alerts = generateAlerts({ current: forecast.current, daily: forecast.daily, airQuality });
+
+    return {
+      cityLabel: `${name}${admin1 ? `, ${admin1}` : ""}${country ? `, ${country}` : ""}`,
+      latitude,
+      longitude,
+      forecast,
+      airQuality,
+      alerts,
+    };
+  } catch {
+    return null;
+  }
+}
 
 const router = Router();
 
-// ── LLM provider helpers ─────────────────────────────────────────────────────
+// ── GET /api/ai/status ───────────────────────────────────────────────────────
+router.get("/ai/status", async (_req, res) => {
+  const status = await checkOllamaStatus();
+  res.json({
+    ...status,
+    onlineProviderConfigured: Boolean(process.env.GROQ_API_KEY),
+  });
+});
 
-let resolvedGroqModel = process.env.GROQ_MODEL || null;
+// ── GET /api/chat-history ────────────────────────────────────────────────────
+// Returns recent Q&A history from Supabase (gracefully returns [] if offline)
+router.get("/chat-history", async (req, res) => {
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
+  const rows = await fetchRecentQueries(limit);
+  res.json({
+    count: rows.length,
+    history: rows,
+  });
+});
 
-async function getGroqModel() {
-  if (resolvedGroqModel) return resolvedGroqModel;
+// ── POST /api/transcribe ────────────────────────────────────────────────────
+// Accepts base64 audio from browser MediaRecorder -> Groq Whisper (works in Brave/Chrome/Edge/Firefox)
+router.post("/transcribe", async (req, res) => {
+  const { audioBase64, mimeType = "audio/webm", language = "en" } = req.body;
+  const apiKey = process.env.GROQ_API_KEY;
+
+  if (!audioBase64) {
+    return res.status(400).json({ error: "audioBase64 is required" });
+  }
+  if (!apiKey) {
+    return res.status(503).json({
+      error: "Cloud Whisper transcription not configured. Please type your question.",
+      offline: true,
+    });
+  }
 
   try {
-    const res = await fetch("https://api.groq.com/openai/v1/models", {
-      headers: {
-        Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-      },
+    if (process.env.ALLOW_INSECURE_TLS === "true" && process.env.NODE_TLS_REJECT_UNAUTHORIZED === undefined) {
+      process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+    }
+
+    const buffer = Buffer.from(audioBase64, "base64");
+    const ext = mimeType.includes("mp4") ? "mp4" : mimeType.includes("ogg") ? "ogg" : "webm";
+    const form = new FormData();
+    form.append("file", new Blob([buffer], { type: mimeType }), `voice.${ext}`);
+    form.append("model", "whisper-large-v3-turbo");
+    if (language && language !== "en") {
+      form.append("language", language);
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form,
+      signal: controller.signal,
     });
+    clearTimeout(timeout);
 
-    if (res.ok) {
-      const data = await res.json();
-      const ids = (data.data || []).map((m) => m.id);
-      console.log("Available Groq models for your key:", ids);
-
-      const preferred = [
-        "llama-3.3-70b-versatile",
-        "llama-3.1-70b-versatile",
-        "llama-3.2-3b-preview",
-        "llama-3.2-1b-preview",
-        "llama3-70b-8192",
-        "mixtral-8x7b-32768",
-        "gemma2-9b-it",
-      ];
-
-      for (const p of preferred) {
-        if (ids.includes(p)) {
-          resolvedGroqModel = p;
-          console.log(`✅ Auto-selected active Groq model: ${resolvedGroqModel}`);
-          return resolvedGroqModel;
-        }
-      }
-
-      // Pick any text model that is not audio/whisper or guard
-      const candidate = ids.find((id) => !id.includes("whisper") && !id.includes("guard"));
-      if (candidate) {
-        resolvedGroqModel = candidate;
-        console.log(`✅ Selected Groq model: ${resolvedGroqModel}`);
-        return resolvedGroqModel;
-      }
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Whisper API error (${response.status}): ${errText}`);
     }
+
+    const data = await response.json();
+    return res.json({
+      text: data.text?.trim() || "",
+      model: "whisper-large-v3-turbo",
+    });
   } catch (err) {
-    console.warn("Could not query Groq models list:", err.message);
+    console.warn("Audio transcription failed:", err.message);
+    return res.status(503).json({
+      error: "Voice transcription unavailable offline or blocked. Please type your question.",
+      offline: true,
+    });
   }
+});
 
-  // Fallback default
-  resolvedGroqModel = "llama-3.3-70b-versatile";
-  return resolvedGroqModel;
-}
-
-async function askGroq(systemPrompt, userMessage) {
-  const modelToUse = await getGroqModel();
-
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: modelToUse,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userMessage },
-      ],
-      temperature: 0.4,
-      max_tokens: 500,
-    }),
-  });
-
-  if (!response.ok) {
-    const err = await response.text();
-    // If the cached model failed, reset it so next call re-checks
-    resolvedGroqModel = null;
-    throw new Error(`Groq API error (${response.status}): ${err}`);
-  }
-  const data = await response.json();
-  return data.choices?.[0]?.message?.content?.trim() || "No response generated.";
-}
-
-async function askGemini(systemPrompt, userMessage) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [
-        {
-          role: "user",
-          parts: [{ text: `${systemPrompt}\n\n${userMessage}` }],
-        },
-      ],
-      generationConfig: {
-        temperature: 0.4,
-        maxOutputTokens: 500,
-      },
-    }),
-  });
-
-  if (!response.ok) {
-    const err = await response.text();
-    throw new Error(`Gemini API error (${response.status}): ${err}`);
-  }
-  const data = await response.json();
-  return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "No response generated.";
-}
-
-async function callLLM(systemPrompt, userMessage) {
-  const provider = (process.env.LLM_PROVIDER || "groq").toLowerCase();
-
-  // If user explicitly chose Gemini or only has Gemini
-  if (provider === "gemini" && process.env.GEMINI_API_KEY) {
-    try {
-      return await askGemini(systemPrompt, userMessage);
-    } catch (geminiErr) {
-      console.error("Gemini failed:", geminiErr.message);
-      if (process.env.GROQ_API_KEY) {
-        console.log("Falling back to Groq...");
-        return await askGroq(systemPrompt, userMessage);
-      }
-      throw geminiErr;
-    }
-  }
-
-  // Default: Try Groq first
-  let groqError = null;
-  if (process.env.GROQ_API_KEY) {
-    try {
-      return await askGroq(systemPrompt, userMessage);
-    } catch (err) {
-      groqError = err;
-      console.error("Groq call failed:", err.message);
-    }
-  }
-
-  // Fallback to Gemini only if a valid AI Studio key exists (starts with AIzaSy)
-  if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.startsWith("AIzaSy")) {
-    try {
-      console.log("Falling back to Gemini...");
-      return await askGemini(systemPrompt, userMessage);
-    } catch (geminiErr) {
-      console.error("Gemini fallback also failed:", geminiErr.message);
-      throw new Error(`Groq failed (${groqError?.message || "unknown"}). Gemini also failed: ${geminiErr.message}`);
-    }
-  }
-
-  if (groqError) {
-    throw groqError;
-  }
-
-  throw new Error("No active LLM API keys found. Please check GROQ_API_KEY in .env");
-}
-
-// ── POST /api/ask ─────────────────────────────────────────────────────────────
+// ── POST /api/ask ───────────────────────────────────────────────────────────
+// HYBRID: Online First -> Automatic Offline Local Fallback
 router.post("/ask", async (req, res) => {
-  const { question, city, lat, lon } = req.body;
+  const { city, forecast, airQuality, alerts, question, language = "en" } = req.body;
 
-  if (!question || question.trim() === "") {
+  if (!question || !question.trim()) {
     return res.status(400).json({ error: "question is required" });
   }
 
+  // Load weather and location context (from payload or local offline cache)
+  const cache = readOfflineCache();
+  let activeForecast = forecast || cache.lastForecast;
+  let activeAirQuality = airQuality || cache.lastAirQuality?.data;
+  let activeAlerts = alerts;
+  let resolvedCityName =
+    city?.name || (typeof city === "string" ? city : null) || activeForecast?.city || "Unknown Location";
+  let isOfflineWeatherSource = !forecast || !forecast.current || activeForecast?.fetchedAt !== undefined;
+  let lastUpdated = activeForecast?.fetchedAt || cache.lastForecast?.fetchedAt || "Unknown";
+
+  // Auto-detect if user asked about a DIFFERENT city (e.g. "in Jalandhar" while Dashboard is Ahmedabad)
+  const mentionedCity = extractMentionedCity(question);
+  if (mentionedCity && !resolvedCityName.toLowerCase().includes(mentionedCity.toLowerCase())) {
+    const liveCityCtx = await fetchCityContextOnTheFly(mentionedCity);
+    if (liveCityCtx) {
+      activeForecast = liveCityCtx.forecast;
+      activeAirQuality = liveCityCtx.airQuality;
+      activeAlerts = liveCityCtx.alerts;
+      resolvedCityName = liveCityCtx.cityLabel;
+      isOfflineWeatherSource = false;
+      lastUpdated = new Date().toISOString();
+      console.log(`🌍 [AI] Auto-fetched live weather for mentioned city: ${resolvedCityName}`);
+    }
+  }
+
+  // Meteorological variables
+  const current = activeForecast?.current || {};
+  const daily = activeForecast?.daily || {};
+  const currentTemp = current.temperature_2m ?? "N/A";
+  const apparentTemp = current.apparent_temperature ?? "N/A";
+  const humidity = current.relative_humidity_2m ?? "N/A";
+  const rainNow = current.precipitation ?? 0;
+  const windSpeed = current.wind_speed_10m ?? "N/A";
+  const uvIndex = current.uv_index ?? daily.uv_index_max?.[0] ?? "N/A";
+  const pressure = current.surface_pressure ?? "N/A";
+
+  const todayMax = daily.temperature_2m_max?.[0] ?? "N/A";
+  const todayMin = daily.temperature_2m_min?.[0] ?? "N/A";
+  const todayRain = daily.precipitation_sum?.[0] ?? 0;
+  const todayRainProb = daily.precipitation_probability_max?.[0] ?? "N/A";
+
+  const tomorrowMax = daily.temperature_2m_max?.[1] ?? "N/A";
+  const tomorrowMin = daily.temperature_2m_min?.[1] ?? "N/A";
+  const tomorrowRain = daily.precipitation_sum?.[1] ?? 0;
+  const tomorrowRainProb = daily.precipitation_probability_max?.[1] ?? "N/A";
+
+  const aqi = activeAirQuality?.current?.us_aqi ?? activeAirQuality?.current?.european_aqi ?? "N/A";
+  const pm25 = activeAirQuality?.current?.pm2_5 ?? "N/A";
+  const pm10 = activeAirQuality?.current?.pm10 ?? "N/A";
+
+  // 6-Month historical summary (if cached)
+  const hist = cache.lastHistory;
+  const historySummaryText = hist?.summary
+    ? `Last 6 Months (${hist.startDate} to ${hist.endDate}): Total Rain: ${hist.summary.totalRainMm} mm across ${hist.summary.rainyDays} rainy days, Avg Max Temp: ${hist.summary.avgMaxTemp}°C, Hottest: ${hist.summary.hottestTemp}°C (${hist.summary.hottestDate}), Coldest: ${hist.summary.coldestTemp}°C (${hist.summary.coldestDate}).`
+    : "6-month historical archive not yet cached.";
+
+  const activeAlertsList =
+    Array.isArray(activeAlerts) && activeAlerts.length > 0
+      ? activeAlerts.map((a) => `[${a.severity?.toUpperCase() || "ALERT"}] ${a.title}: ${a.message} -> Advice: ${a.action}`).join("\n")
+      : "No active hazard alerts.";
+
+  const LANGUAGE_NAMES = {
+    hi: "Hindi (हिंदी)",
+    ta: "Tamil (தமிழ்)",
+    or: "Odia (ଓଡ଼ିଆ)",
+    bn: "Bengali (বাংলা)",
+    mr: "Marathi (मराठी)",
+    te: "Telugu (తెలుగు)",
+    gu: "Gujarati (ગુજરાતી)",
+    pa: "Punjabi (ਪੰਜਾਬੀ)",
+    kn: "Kannada (ಕನ್ನಡ)",
+    ml: "Malayalam (മലയാളം)",
+  };
+
+  const targetLangName = LANGUAGE_NAMES[language];
+  const languageInstruction = targetLangName
+    ? `CRITICAL: The user has selected ${targetLangName}. Answer completely in clear, natural ${targetLangName} script using simple, practical vocabulary suitable for farmers.`
+    : "Answer in clear English or simple conversational Hinglish when appropriate.";
+
+  const systemPrompt = `You are WeatherGPT — an intelligent agro-meteorological advisory assistant.
+Your goal is to provide accurate, concise, and highly practical weather, farming, agro-chemical spraying, irrigation, and travel advice.
+
+Rules:
+1. Ground your answer strictly on the provided weather and air-quality data. Never invent or hallucinate meteorological values.
+2. If specific data is missing or marked "N/A", state "data unavailable" for that metric.
+3. Keep answers concise, clear, and direct (2 to 5 sentences or short bullet points).
+4. ${languageInstruction}
+5. If rain, high wind, or high heat is detected, always include practical farming/safety guidance (e.g. spray timing, fertilizer runoff risk, drainage, irrigation, outdoor labor precautions).`;
+
+  const userPrompt = `Location: ${resolvedCityName}
+Data Source: ${isOfflineWeatherSource ? "Offline Cache (Saved: " + lastUpdated + ")" : "Live Open-Meteo API"}
+
+Current Conditions:
+- Temperature: ${currentTemp}°C (Feels like: ${apparentTemp}°C)
+- Relative Humidity: ${humidity}%
+- Current Rain: ${rainNow} mm
+- Wind Speed: ${windSpeed} km/h
+- Surface Pressure: ${pressure} hPa
+- UV Index: ${uvIndex}
+
+Today's Outlook:
+- Max: ${todayMax}°C, Min: ${todayMin}°C
+- Expected Rain: ${todayRain} mm (Rain probability: ${todayRainProb}%)
+
+Tomorrow's Outlook:
+- Max: ${tomorrowMax}°C, Min: ${tomorrowMin}°C
+- Expected Rain: ${tomorrowRain} mm (Rain probability: ${tomorrowRainProb}%)
+
+Air Quality:
+- AQI: ${aqi}
+- PM2.5: ${pm25} µg/m³, PM10: ${pm10} µg/m³
+
+6-Month Seasonal Trend:
+${historySummaryText}
+
+Active System Alerts:
+${activeAlertsList}
+
+User Question: "${question}"
+
+Please provide your short, practical advice now:`;
+
+  // ── Step 1: Attempt Online Cloud LLM First ───────────────────────────────
   try {
-    // 1. Fetch forecast
-    let forecast = null;
-    if (lat && lon) {
-      const fRes = await fetch(
-        `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-          `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,` +
-          `weather_code,wind_speed_10m,wind_direction_10m,surface_pressure` +
-          `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,` +
-          `precipitation_probability_max,wind_speed_10m_max` +
-          `&forecast_days=7&temperature_unit=celsius&wind_speed_unit=kmh&timezone=auto`
-      );
-      forecast = fRes.ok ? await fRes.json() : null;
-    }
+    const onlineResult = await askOnlineLLM({ systemPrompt, userPrompt });
+    console.log(`🌐 [AI] Online cloud inference succeeded (${onlineResult.model})`);
 
-    // 2. Fetch latest sensor reading
-    let sensor = null;
-    let history = [];
-    if (supabase) {
-      try {
-        const { data: latest } = await supabase
-          .from("sensor_readings")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        sensor = latest;
+    logUserQuery({
+      cityName: resolvedCityName,
+      latitude: activeForecast?.latitude,
+      longitude: activeForecast?.longitude,
+      question,
+      aiAnswer: onlineResult.answer,
+      modelUsed: onlineResult.model,
+    });
 
-        const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-        const { data: hist } = await supabase
-          .from("sensor_readings")
-          .select("temperature,humidity,pressure,rain_mm,created_at")
-          .gte("created_at", since)
-          .order("created_at", { ascending: false })
-          .limit(24);
-        history = hist || [];
-      } catch (e) {
-        console.warn("Could not fetch sensor history from Supabase for AI:", e.message);
-      }
-    }
+    return res.json({
+      answer: onlineResult.answer,
+      model: onlineResult.model,
+      offline: false,
+      provider: "online",
+      city: resolvedCityName,
+      dataSource: isOfflineWeatherSource ? "offline-cache" : "live",
+      lastUpdated,
+    });
+  } catch (onlineError) {
+    console.warn(`⚠️ Online LLM unavailable (${onlineError.message}). Falling back to local offline Ollama...`);
+  }
 
-    // 3. Generate alerts
-    const alerts = generateAlerts({ current: forecast?.current, daily: forecast?.daily, sensor });
+  // ── Step 2: Automatic Offline Fallback to Local Ollama ────────────────────
+  try {
+    const offlineResult = await askOllama({ systemPrompt, userPrompt });
+    console.log(`💾 [AI] Offline local inference succeeded (${offlineResult.model})`);
 
-    // 4. Build LLM context
-    const currentWeather = forecast?.current
-      ? `Temperature: ${forecast.current.temperature_2m}°C, ` +
-        `Feels like: ${forecast.current.apparent_temperature}°C, ` +
-        `Humidity: ${forecast.current.relative_humidity_2m}%, ` +
-        `Precipitation: ${forecast.current.precipitation} mm, ` +
-        `Wind: ${forecast.current.wind_speed_10m} km/h, ` +
-        `Pressure: ${forecast.current.surface_pressure} hPa`
-      : "Not available";
+    logUserQuery({
+      cityName: resolvedCityName,
+      latitude: activeForecast?.latitude,
+      longitude: activeForecast?.longitude,
+      question,
+      aiAnswer: offlineResult.answer,
+      modelUsed: offlineResult.model,
+    });
 
-    const dailySummary = forecast?.daily
-      ? forecast.daily.time
-          .slice(0, 7)
-          .map(
-            (d, i) =>
-              `${d}: High ${forecast.daily.temperature_2m_max[i]}°C, ` +
-              `Low ${forecast.daily.temperature_2m_min[i]}°C, ` +
-              `Rain ${forecast.daily.precipitation_sum[i]} mm, ` +
-              `Rain prob ${forecast.daily.precipitation_probability_max[i]}%`
-          )
-          .join(" | ")
-      : "Not available";
-
-    const sensorSummary = sensor
-      ? `Temp: ${sensor.temperature}°C, Humidity: ${sensor.humidity}%, ` +
-        `Pressure: ${sensor.pressure} hPa, Rain: ${sensor.rain_mm} mm, ` +
-        `Last reading: ${new Date(sensor.created_at).toLocaleString()}`
-      : "No sensor data available";
-
-    const alertSummary = alerts.map((a) => `[${a.severity.toUpperCase()}] ${a.title}: ${a.message}`).join("; ");
-
-    const histSummary =
-      history.length > 0
-        ? `Last 24h avg temp: ${(history.reduce((s, r) => s + r.temperature, 0) / history.length).toFixed(1)}°C, ` +
-          `avg humidity: ${(history.reduce((s, r) => s + r.humidity, 0) / history.length).toFixed(0)}%, ` +
-          `total rain: ${history.reduce((s, r) => s + (r.rain_mm || 0), 0).toFixed(1)} mm`
-        : "No recent history";
-
-    const systemPrompt = `You are WeatherGPT, a smart weather assistant for Indian farmers and general users.
-You have access to live Open-Meteo forecast data, ESP32 local sensor data, and weather alerts.
-Always answer in simple English or Hinglish (mix of Hindi words and English).
-Be concise, practical, and safety-focused. Never invent data.
-If data is unavailable, clearly say so. Limit your answer to 4-5 sentences.
-Give advice about farming, irrigation, travel, safety, and disaster preparedness when relevant.`;
-
-    const userMessage = `City: ${city || "Unknown"}
-Current Weather (Open-Meteo): ${currentWeather}
-7-Day Forecast: ${dailySummary}
-Live ESP32 Sensor: ${sensorSummary}
-Sensor History (24h): ${histSummary}
-Active Alerts: ${alertSummary}
-User question: ${question}`;
-
-    const answer = await callLLM(systemPrompt, userMessage);
-
-    // 5. Save query to Supabase
-    if (supabase) {
-      await supabase.from("user_queries").insert({
-        city_name: city || null,
-        latitude: lat ? parseFloat(lat) : null,
-        longitude: lon ? parseFloat(lon) : null,
-        question,
-        ai_answer: answer,
-      });
-    }
-
-    res.json({ answer });
-  } catch (err) {
-    console.error("AI endpoint error:", err.message);
-    res.status(502).json({ error: err.message });
+    return res.json({
+      answer: offlineResult.answer,
+      model: `${offlineResult.model} (Offline Local)`,
+      offline: true,
+      provider: "offline-fallback",
+      city: resolvedCityName,
+      dataSource: isOfflineWeatherSource ? "offline-cache" : "live",
+      lastUpdated,
+    });
+  } catch (offlineError) {
+    console.error("❌ Both online and offline LLMs failed:", offlineError.message);
+    return res.status(503).json({
+      answer:
+        "Unable to generate response. Online network connection is unavailable and local offline Ollama is not running. Please start Ollama ('ollama serve') or reconnect to internet.",
+      error: `Online error: Groq unreachable; Offline error: ${offlineError.message}`,
+      offline: true,
+      model: process.env.OFFLINE_MODEL || "llama3.2:1b",
+    });
   }
 });
 
