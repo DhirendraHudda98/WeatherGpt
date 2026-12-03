@@ -412,7 +412,7 @@ export default function DisasterPanel({ city }) {
             return (
               <article
                 key={item.id}
-                className={`glass-card p-4 space-y-2.5 border border-white/10 ${sevMeta.borderLeft}`}
+                className={`glass-card p-4 space-y-2.5 border border-white/10 ${sevMeta.borderLeft} transition-all duration-200 hover:-translate-y-0.5`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2 min-w-0">

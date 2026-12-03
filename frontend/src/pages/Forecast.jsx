@@ -48,13 +48,13 @@ export default function Forecast() {
   return (
     <div className="space-y-6">
       {/* Header with 3, 7, 16 day selector */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-white/10">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white flex items-center gap-2">
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight aurora-text flex items-center gap-2">
             <span>📅</span>
             <span>Multi-Day Forecast Intelligence</span>
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-400 mt-0.5 tabular-nums">
             {city.name} · Coordinates: {Number(city.latitude).toFixed(2)}°, {Number(city.longitude).toFixed(2)}°
             {isOffline && " · Offline Cached Forecast"}
           </p>
@@ -69,7 +69,7 @@ export default function Forecast() {
             <span>📊</span>
             <span>6M Seasonal Trends</span>
           </Link>
-          <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700/80 p-1 rounded-2xl self-start sm:self-auto shadow-inner">
+          <div className="flex items-center gap-1.5 glass-card p-1 rounded-2xl self-start sm:self-auto">
           <span className="text-xs text-slate-400 px-2 font-medium">Horizon:</span>
           {[3, 7, 16].map((d) => (
             <button
@@ -124,10 +124,10 @@ export default function Forecast() {
                   <button
                     key={dateStr}
                     onClick={() => setSelectedDay(idx)}
-                    className={`flex-shrink-0 w-36 text-left p-3.5 rounded-2xl border transition-all ${
+                    className={`flex-shrink-0 w-36 text-left p-3.5 rounded-2xl border transition-all duration-200 ${
                       isSelected
-                        ? "bg-amber-950/40 border-amber-500 ring-2 ring-amber-500/40 -translate-y-1 shadow-lg shadow-amber-950/30"
-                        : "bg-slate-900/80 border-slate-800 hover:border-slate-700 hover:bg-slate-850"
+                        ? "bg-amber-500/15 border-amber-500 ring-2 ring-amber-500/40 -translate-y-1 shadow-lg"
+                        : "glass-card hover:border-amber-400/40 hover:-translate-y-0.5"
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -183,8 +183,8 @@ export default function Forecast() {
           </div>
 
           {/* Detailed Day Summary Card */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-slate-800">
+          <div className="glass-card liquid-chrome p-5 sm:p-6 shadow-2xl">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-white/10">
               <div className="flex items-center gap-3">
                 <span className="text-4xl">{wInfo.emoji}</span>
                 <div>
@@ -204,26 +204,26 @@ export default function Forecast() {
             </div>
 
             {/* Metrics Row */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-4">
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-4 tabular-nums">
+              <div className="glass-metric p-3">
                 <span className="text-xs text-slate-400">Temperature Span</span>
                 <p className="text-lg font-bold text-white mt-1">
                   {minT ?? "—"}°C <span className="text-slate-400 font-normal">to</span> {maxT ?? "—"}°C
                 </p>
               </div>
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+              <div className="glass-metric p-3">
                 <span className="text-xs text-slate-400">Total Rainfall</span>
                 <p className="text-lg font-bold text-sky-400 mt-1">
                   {rainSum} mm <span className="text-xs text-slate-400 font-normal">({rainProb}% max)</span>
                 </p>
               </div>
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+              <div className="glass-metric p-3">
                 <span className="text-xs text-slate-400">Peak Wind Speed</span>
                 <p className="text-lg font-bold text-amber-300 mt-1">
                   {windM} km/h
                 </p>
               </div>
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+              <div className="glass-metric p-3">
                 <span className="text-xs text-slate-400">Solar UV Index</span>
                 <p className="text-lg font-bold text-orange-400 mt-1">
                   {uvM} / 12
@@ -232,7 +232,7 @@ export default function Forecast() {
             </div>
 
             {/* Agro Spray & Field Feasibility Advisory */}
-            <div className="bg-slate-950/50 border border-slate-800 rounded-2xl p-4 text-xs leading-relaxed flex items-start gap-2.5">
+            <div className="glass-metric p-4 text-xs leading-relaxed flex items-start gap-2.5">
               <span className="text-xl">🚜</span>
               <div>
                 <span className="font-bold text-amber-300">Field Operations & Spray Feasibility: </span>
@@ -254,13 +254,17 @@ export default function Forecast() {
           </div>
 
           {/* 24-Hour Hourly Timeline for Selected Day */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl">
-            <h3 className="text-sm sm:text-base font-bold text-white mb-3 flex items-center justify-between">
+          <div className="glass-card p-5 sm:p-6 shadow-2xl">
+            <h3 className="text-sm sm:text-base font-bold text-white mb-3 flex items-center justify-between flex-wrap gap-2">
               <span>🕒 24-Hour Hourly Sequence ({formatDate(selectedDate)})</span>
-              <span className="text-xs text-slate-400 font-normal">Scroll horizontally →</span>
+              <span className="text-xs text-slate-400 font-normal">
+                {isOffline && hourlySlice.length < 24
+                  ? "Partial cached hours — reconnect for full 24h timeline"
+                  : "Scroll horizontally →"}
+              </span>
             </h3>
 
-            <div className="flex gap-2.5 overflow-x-auto pb-2 scrollbar-thin">
+            <div className="flex gap-2.5 overflow-x-auto pb-2 scrollbar-thin tabular-nums">
               {hourlySlice.map((timeStr, i) => {
                 const idx = hourlyStart + i;
                 const timeLabel = timeStr.slice(11, 16);
@@ -275,7 +279,7 @@ export default function Forecast() {
                 return (
                   <div
                     key={timeStr}
-                    className="flex-shrink-0 w-24 bg-slate-950/60 border border-slate-800 rounded-2xl p-2.5 text-center flex flex-col justify-between"
+                    className="flex-shrink-0 w-24 glass-metric p-2.5 text-center flex flex-col justify-between"
                   >
                     <span className="text-xs font-semibold text-slate-400">{timeLabel}</span>
                     <span className="text-xl my-1">{hInfo.emoji}</span>
@@ -301,7 +305,7 @@ export default function Forecast() {
                 <span>Forecast Analytics & Charts</span>
               </h2>
 
-              <div className="flex gap-1.5 bg-slate-900 border border-slate-800 p-1 rounded-xl">
+              <div className="flex gap-1.5 glass-card p-1 rounded-xl flex-wrap">
                 {[
                   { id: "temperature", label: "24h Temperature" },
                   { id: "humidity", label: "24h Humidity" },

@@ -79,7 +79,7 @@ export default function AlertCard({ alert }) {
 
   return (
     <div
-      className={`rounded-2xl border p-4 sm:p-5 shadow-lg ${style.border} ${style.bg} ${style.glow} transition-colors`}
+      className={`rounded-2xl border p-4 sm:p-5 shadow-lg ${style.border} ${style.bg} ${style.glow} transition-all duration-200 hover:-translate-y-0.5`}
     >
       <div className="flex items-center gap-2.5 mb-2">
         <SevIcon className={`w-5 h-5 shrink-0 ${style.iconColor}`} aria-hidden="true" />

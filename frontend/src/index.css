@@ -82,8 +82,8 @@
   }
 }
 
-/* Light-mode compatibility overrides across all pages */
-[data-theme="light"] .text-white {
+/* Light-mode compatibility overrides across all pages (preserve white text on solid colored buttons) */
+[data-theme="light"] .text-white:not([class*="bg-red-"]):not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-orange-"]) {
   color: var(--text) !important;
 }
 [data-theme="light"] .text-slate-100,
@@ -280,6 +280,15 @@ select option {
   .border-beam {
     @apply relative rounded-3xl p-[1px] overflow-hidden;
     background: linear-gradient(135deg, rgba(245, 158, 11, 0.38), rgba(16, 185, 129, 0.25), rgba(56, 189, 248, 0.35));
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
   }
 }
 

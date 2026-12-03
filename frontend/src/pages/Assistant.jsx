@@ -488,7 +488,7 @@ export default function Assistant() {
                     ? "bg-amber-500 text-slate-950 font-medium rounded-tr-none"
                     : m.isError
                     ? "bg-rose-950/60 border border-rose-800 text-rose-200 rounded-tl-none"
-                    : "bg-slate-800/90 border border-slate-700 text-slate-100 rounded-tl-none"
+                    : "glass-card rounded-tl-none"
                 }`}
               >
                 {!isUser && (
@@ -499,10 +499,18 @@ export default function Assistant() {
                         <span className="text-slate-400 font-normal">[{m.model}]</span>
                       )}
                       {m.provider && (
-                        <span className="px-2 py-0.5 rounded-full bg-white/10 text-slate-200 font-semibold">
-                          {m.provider === "online"
-                            ? "Groq Cloud · Weather + Disaster Context"
-                            : "Local Ollama · Offline Cache"}
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/10 text-slate-200 font-semibold">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              m.provider === "online" ? "bg-emerald-400" : "bg-amber-400"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {m.provider === "online"
+                              ? "Groq Cloud · Weather + Disaster Context"
+                              : "Local Ollama · Offline Cache"}
+                          </span>
                         </span>
                       )}
                     </div>

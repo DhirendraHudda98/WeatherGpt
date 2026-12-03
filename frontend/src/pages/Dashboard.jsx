@@ -139,15 +139,53 @@ export default function Dashboard() {
             Live weather, air quality and farm advice for {city.name}
           </p>
         </div>
-        {isOffline && (
-          <div
-            role="status"
-            title={ageInfo.exact}
-            className="text-xs font-bold px-3 py-1.5 rounded-xl border border-amber-500/50 bg-amber-950/60 text-amber-300 self-start sm:self-auto"
-          >
-            💾 Offline · {ageInfo.relative}
-          </div>
-        )}
+        <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
+          {isOffline ? (
+            <div
+              role="status"
+              title={ageInfo.exact}
+              className="text-xs font-bold px-3 py-1.5 rounded-xl border border-amber-500/50 bg-amber-950/60 text-amber-300"
+            >
+              💾 Offline · {ageInfo.relative}
+            </div>
+          ) : (
+            <div
+              role="status"
+              className="text-xs font-bold px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/40 text-emerald-300 inline-flex items-center gap-1.5"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+              <span>Live · {city.name}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Quick-Action Navigation Pills */}
+      <div className="flex items-center gap-2 flex-wrap text-xs">
+        <Link
+          to="/forecast"
+          className="glass-card px-3 py-1.5 font-semibold hover:border-amber-400/50 transition-all hover:-translate-y-0.5"
+        >
+          📅 7-Day Forecast &rarr;
+        </Link>
+        <Link
+          to="/history"
+          className="glass-card px-3 py-1.5 font-semibold hover:border-emerald-400/50 transition-all hover:-translate-y-0.5"
+        >
+          🌿 Spray &amp; 6M Trends &rarr;
+        </Link>
+        <Link
+          to="/alerts?tab=disasters"
+          className="glass-card px-3 py-1.5 font-semibold hover:border-sky-400/50 transition-all hover:-translate-y-0.5"
+        >
+          🌍 Disasters &amp; Flood &rarr;
+        </Link>
+        <Link
+          to="/assistant"
+          className="glass-card px-3 py-1.5 font-semibold hover:border-amber-400/50 transition-all hover:-translate-y-0.5"
+        >
+          🤖 Ask AI Advisory &rarr;
+        </Link>
       </div>
 
       {/* Top Active Alert Banner (only shown when city has a real warning) */}
