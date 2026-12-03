@@ -1,4 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { motion } from "motion/react";
 import { useWeatherContext } from "../context/WeatherContext.jsx";
 import { LANGUAGES, SUGGESTED_QUESTIONS_BY_LANG } from "../i18n/translations.js";
 import { getSessionId } from "../utils/session.js";
@@ -476,8 +479,11 @@ export default function Assistant() {
         {messages.map((m) => {
           const isUser = m.role === "user";
           return (
-            <div
+            <motion.div
               key={m.id}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2 }}
               className={`flex flex-col ${isUser ? "items-end" : "items-start"} max-w-3xl ${
                 isUser ? "ml-auto" : "mr-auto"
               }`}
@@ -528,10 +534,29 @@ export default function Assistant() {
                     </button>
                   </div>
                 )}
-                <div className="whitespace-pre-line">{m.text}</div>
+                {isUser ? (
+                  <div className="whitespace-pre-line">{m.text}</div>
+                ) : (
+                  <div className="space-y-2 leading-relaxed">
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        p: ({ children }) => <p className="mb-1.5 last:mb-0">{children}</p>,
+                        ul: ({ children }) => <ul className="list-disc pl-4 space-y-1">{children}</ul>,
+                        ol: ({ children }) => <ol className="list-decimal pl-4 space-y-1">{children}</ol>,
+                        strong: ({ children }) => <strong className="font-bold text-amber-300">{children}</strong>,
+                        code: ({ children }) => (
+                          <code className="px-1.5 py-0.5 rounded bg-black/30 text-sky-300 text-[11px]">{children}</code>
+                        ),
+                      }}
+                    >
+                      {m.text}
+                    </ReactMarkdown>
+                  </div>
+                )}
               </div>
               <span className="text-[10px] text-slate-500 mt-1 px-1">{m.timestamp}</span>
-            </div>
+            </motion.div>
           );
         })}
 

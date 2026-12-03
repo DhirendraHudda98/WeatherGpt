@@ -1,4 +1,7 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { motion } from "motion/react";
+import { cn } from "../utils/cn.js";
 import {
   Activity,
   AlertOctagon,
@@ -119,9 +122,6 @@ function FloodSparkline({ daily = [], dangerThreshold = 500 }) {
 
 export default function DisasterPanel({ city }) {
   const { language, t } = useWeatherContext();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
   const [section, setSection] = useState("local");
   const [hazardFilter, setHazardFilter] = useState("all");
   const [severityFilter, setSeverityFilter] = useState("all");
@@ -131,11 +131,16 @@ export default function DisasterPanel({ city }) {
   const [expandedCards, setExpandedCards] = useState({});
   const [speakingId, setSpeakingId] = useState(null);
 
-  const loadDisasters = useCallback(async () => {
-    if (!city?.latitude || !city?.longitude) return;
-    setLoading(true);
-    setError(null);
-    try {
+  const {
+    data,
+    isFetching: loading,
+    error: queryError,
+    refetch: loadDisasters,
+  } = useQuery({
+    queryKey: ["disasters", city?.latitude, city?.longitude, city?.name, city?.admin1],
+    enabled: Boolean(city?.latitude && city?.longitude),
+    refetchInterval: autoRefresh ? 5 * 60 * 1000 : false,
+    queryFn: async () => {
       const params = new URLSearchParams({
         lat: String(city.latitude),
         lon: String(city.longitude),
@@ -145,24 +150,10 @@ export default function DisasterPanel({ city }) {
       });
       const res = await fetch(`/api/disasters?${params.toString()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      setData(json);
-    } catch (err) {
-      setError(err.message || "Failed to load disaster feeds");
-    } finally {
-      setLoading(false);
-    }
-  }, [city?.latitude, city?.longitude, city?.name, city?.admin1]);
-
-  useEffect(() => {
-    loadDisasters();
-  }, [loadDisasters]);
-
-  useEffect(() => {
-    if (!autoRefresh) return undefined;
-    const id = setInterval(loadDisasters, 5 * 60 * 1000);
-    return () => clearInterval(id);
-  }, [autoRefresh, loadDisasters]);
+      return res.json();
+    },
+  });
+  const error = queryError?.message || null;
 
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
 
@@ -325,7 +316,7 @@ export default function DisasterPanel({ city }) {
           </label>
           <button
             type="button"
-            onClick={loadDisasters}
+            onClick={() => loadDisasters()}
             disabled={loading}
             className="btn-secondary text-xs py-1 px-2.5 inline-flex items-center gap-1"
           >
@@ -410,9 +401,15 @@ export default function DisasterPanel({ city }) {
             const sourceLabel = item.source === "NDMA SACHET" ? "NDMA details →" : "USGS details →";
 
             return (
-              <article
+              <motion.article
                 key={item.id}
-                className={`glass-card p-4 space-y-2.5 border border-white/10 ${sevMeta.borderLeft} transition-all duration-200 hover:-translate-y-0.5`}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.18 }}
+                className={cn(
+                  "glass-card p-4 space-y-2.5 border border-white/10 transition-all duration-200 hover:-translate-y-0.5",
+                  sevMeta.borderLeft
+                )}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2 min-w-0">
@@ -494,7 +491,7 @@ export default function DisasterPanel({ city }) {
                     </a>
                   )}
                 </div>
-              </article>
+              </motion.article>
             );
           })}
         </div>

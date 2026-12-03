@@ -1,5 +1,6 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import AlertCard from "../src/components/AlertCard.jsx";
 import DisasterPanel from "../src/components/DisasterPanel.jsx";
@@ -71,7 +72,12 @@ describe("AlertCard & DisasterPanel UI", () => {
       }),
     });
 
-    render(<DisasterPanel city={{ name: "Phagwara", latitude: 31.25, longitude: 75.7, admin1: "Punjab" }} />);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <DisasterPanel city={{ name: "Phagwara", latitude: 31.25, longitude: 75.7, admin1: "Punjab" }} />
+      </QueryClientProvider>
+    );
 
     expect(screen.getByRole("link", { name: /dial 112/i })).toHaveAttribute("href", "tel:112");
 
