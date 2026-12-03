@@ -18,6 +18,7 @@ import { LANGUAGES } from "./i18n/translations.js";
 import { formatRelativeTime } from "./utils/weatherCodes.js";
 import ThemeProvider from "./components/ThemeProvider.jsx";
 import ThemeToggle from "./components/ThemeToggle.jsx";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 
 const Forecast = lazy(() => import("./pages/Forecast.jsx"));
@@ -289,23 +290,25 @@ function AppShell() {
       />
 
       <main className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6 flex-1 w-full">
-        <Suspense
-          fallback={
-            <div className="glass-card p-8 text-center text-sm" style={{ color: "var(--muted)" }}>
-              Loading view…
-            </div>
-          }
-        >
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/forecast" element={<Forecast />} />
-            <Route path="/history" element={<HistoryPage />} />
-            <Route path="/air-quality" element={<AirQualityPage />} />
-            <Route path="/assistant" element={<Assistant />} />
-            <Route path="/offline-status" element={<OfflineStatusPage />} />
-            <Route path="/alerts" element={<AlertsPage />} />
-          </Routes>
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense
+            fallback={
+              <div className="glass-card p-8 text-center text-sm" style={{ color: "var(--muted)" }}>
+                Loading view…
+              </div>
+            }
+          >
+            <Routes>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/forecast" element={<Forecast />} />
+              <Route path="/history" element={<HistoryPage />} />
+              <Route path="/air-quality" element={<AirQualityPage />} />
+              <Route path="/assistant" element={<Assistant />} />
+              <Route path="/offline-status" element={<OfflineStatusPage />} />
+              <Route path="/alerts" element={<AlertsPage />} />
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
       </main>
 
       <footer className="py-5 text-center text-xs border-t mt-10" style={{ borderColor: "var(--border)", color: "var(--muted)" }}>

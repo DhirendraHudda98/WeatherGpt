@@ -34,6 +34,13 @@ function emptyCache() {
 
 // Mutex write queue to serialize concurrent writes and prevent JSON corruption
 let writeQueue = Promise.resolve();
+let lastMonotonicMs = 0;
+
+function nextIsoTimestamp() {
+  const now = Date.now();
+  lastMonotonicMs = now > lastMonotonicMs ? now : lastMonotonicMs + 1;
+  return new Date(lastMonotonicMs).toISOString();
+}
 
 function enqueueWrite(task) {
   const next = writeQueue.then(task, task);
@@ -117,7 +124,7 @@ async function mutateCache(mutator, { ttlMs = DEFAULT_TTL_MS, cacheFile } = {}) 
 
 export async function saveCachedForecast({ city, latitude, longitude, forecast }, opts = {}) {
   try {
-    const nowIso = new Date().toISOString();
+    const nowIso = nextIsoTimestamp();
     const record = {
       city: city || "Selected City",
       latitude: Number(latitude),
@@ -150,7 +157,7 @@ export async function saveCachedForecast({ city, latitude, longitude, forecast }
 
 export async function saveCachedAirQuality({ city, latitude, longitude, airQuality }, opts = {}) {
   try {
-    const nowIso = new Date().toISOString();
+    const nowIso = nextIsoTimestamp();
     const record = {
       city: city || "Selected City",
       latitude: Number(latitude),
@@ -180,7 +187,7 @@ export async function saveCachedAirQuality({ city, latitude, longitude, airQuali
 
 export async function saveCachedHistory({ city, latitude, longitude, history }, opts = {}) {
   try {
-    const nowIso = new Date().toISOString();
+    const nowIso = nextIsoTimestamp();
     const record = {
       city: city || "Selected City",
       latitude: Number(latitude),
