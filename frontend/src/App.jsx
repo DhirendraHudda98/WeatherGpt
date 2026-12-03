@@ -10,7 +10,6 @@ import {
   Bot,
   AlertTriangle,
   Sprout,
-  Wheat,
   Globe,
   Database,
 } from "lucide-react";
@@ -28,7 +27,6 @@ const Assistant = lazy(() => import("./pages/Assistant.jsx"));
 const OfflineStatusPage = lazy(() => import("./pages/OfflineStatusPage.jsx"));
 const AlertsPage = lazy(() => import("./pages/AlertsPage.jsx"));
 const HistoryPage = lazy(() => import("./pages/HistoryPage.jsx"));
-const MandiPage = lazy(() => import("./pages/MandiPage.jsx"));
 
 function NavItem({ to, label, Icon, badgeCount = 0 }) {
   return (
@@ -174,7 +172,6 @@ function Navbar() {
             <NavItem to="/" label={t("navDashboard")} Icon={Home} />
             <NavItem to="/forecast" label={t("navForecast")} Icon={CalendarDays} />
             <NavItem to="/air-quality" label={t("navAirQuality")} Icon={Wind} />
-            <NavItem to="/mandi" label={t("navMandi")} Icon={Wheat} />
             <NavItem to="/assistant" label={t("navAssistant")} Icon={Bot} />
             <NavItem to="/alerts" label={t("navAlerts")} Icon={AlertTriangle} badgeCount={realAlertsCount} />
           </nav>
@@ -306,7 +303,6 @@ function AppShell() {
               <Route path="/forecast" element={<Forecast />} />
               <Route path="/history" element={<HistoryPage />} />
               <Route path="/air-quality" element={<AirQualityPage />} />
-              <Route path="/mandi" element={<MandiPage />} />
               <Route path="/assistant" element={<Assistant />} />
               <Route path="/offline-status" element={<OfflineStatusPage />} />
               <Route path="/alerts" element={<AlertsPage />} />

@@ -12,7 +12,6 @@ WeatherGPT is a software-only, offline-first weather intelligence, disaster scre
 - **Pan-India 18-Hub Weather Alerts (`GET /api/india-alerts`, `/alerts`)**: Evaluates 10 deterministic weather/AQI hazard rules (`backend/utils/alerts.js`) with Grid and `d3-geo` SVG Map views, 48h sparklines, and URL-synced filters.
 - **Live Weather & Air-Quality Map (`WeatherMap`)**: React-Leaflet + OpenStreetMap base map with Open-Meteo live telemetry, NO2-coded AQI circles, and optional OpenWeatherMap tile layers (`VITE_OWM_KEY`).
 - **6-Month Climate History & 24h Spray Planner (`/history`)**: 180-day Open-Meteo Archive trends and deterministic `SAFE` / `CAUTION` / `AVOID` spray windows.
-- **Mandi Bhav Reference Advisory (`/mandi`, `GET /api/mandi`)**: Sample reference price ranges for Wheat, Paddy, Mustard, Tomato, Onion, and Potato paired with 72h harvest & transit weather guidance.
 - **11 Indian Languages & Dual Voice Input**: English, Hindi, Tamil, Odia, Bengali, Marathi, Telugu, Gujarati, Punjabi, Kannada, and Malayalam with Web Speech API + Groq Whisper (`POST /api/transcribe`) and TTS playback.
 - **Theme System**: `next-themes` Dark/Light mode with an animated `motion/react` Sun/Moon pill switch (`"D"` shortcut).
 
@@ -113,7 +112,6 @@ npm run dev
 | `GET /api/history` | `lat`, `lon`, `cityName` | 180-day climate archive + monthly summary |
 | `GET /api/india-alerts` | — | Batched 18-hub Pan-India alert scan + 48h sparklines |
 | `GET /api/disasters` | `lat` (opt), `lon` (opt), `refresh` | USGS + GDACS regional hazards & tsunami screening |
-| `GET /api/mandi` | — | Sample reference crop prices + 72h harvest advisory |
 | `GET /api/cache-status` | — | Local cache flags + Ollama reachability |
 | `POST /api/ask` | `question`, `language`, `crop`, `stream`, `city`, `forecast` | Hybrid Groq -> Ollama AI advisory (JSON or SSE) |
 | `POST /api/transcribe` | `audioBase64` (<=~5MB), `mimeType`, `language` | Groq Whisper audio transcription |
@@ -160,4 +158,3 @@ GitHub Actions CI (`.github/workflows/ci.yml`) runs on every push and pull reque
 - **Limitations & Disclaimers:**
   - All weather, AQI, earthquake, and GDACS alerts are **automated and unofficial**. Always verify official warnings with **IMD** (`mausam.imd.gov.in`), **INCOIS** (`incois.gov.in`), and **NDMA** (`ndma.gov.in`). Call **112** in an emergency.
   - **Tsunami Watch (screening)** entries are automated geophysical screenings, **not** confirmed tsunami warnings.
-  - **Mandi Bhav (`/mandi`)** displays **sample reference price ranges** for demonstration, not live market feeds.

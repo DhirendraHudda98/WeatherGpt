@@ -5,15 +5,6 @@ import request from "supertest";
 process.env.NODE_ENV = "test";
 const { default: app } = await import("../server.js");
 
-test("GET /api/mandi returns labelled reference crop prices and 72h harvest advisory", async () => {
-  const res = await request(app).get("/api/mandi");
-  assert.equal(res.status, 200);
-  assert.equal(res.body.isReferenceData, true);
-  assert.ok(res.body.notice.includes("NOT live"));
-  assert.equal(res.body.crops.length, 6);
-  assert.ok(res.body.telemetry72h.harvestAdvice);
-});
-
 test("POST /api/ask supports crop context and SSE streaming", async () => {
   const origFetch = globalThis.fetch;
   const origKey = process.env.GROQ_API_KEY;

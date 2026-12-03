@@ -705,46 +705,4 @@ router.get("/india-alerts", async (_req, res) => {
   }
 });
 
-// ── GET /api/mandi (Sample Reference Crop Prices + 72h Harvest Advisory) ────
-const REFERENCE_MANDI_CROPS = [
-  { crop: "Wheat", hindi: "गेहूँ", minPrice: 2275, maxPrice: 2580, unit: "INR / Quintal", moistureLimit: "12%" },
-  { crop: "Paddy", hindi: "धान", minPrice: 2183, maxPrice: 2450, unit: "INR / Quintal", moistureLimit: "17%" },
-  { crop: "Mustard", hindi: "सरसों", minPrice: 5450, maxPrice: 5950, unit: "INR / Quintal", moistureLimit: "8%" },
-  { crop: "Tomato", hindi: "टमाटर", minPrice: 1100, maxPrice: 2400, unit: "INR / Quintal", moistureLimit: "Perishable" },
-  { crop: "Onion", hindi: "प्याज", minPrice: 1650, maxPrice: 2800, unit: "INR / Quintal", moistureLimit: "Cure dry" },
-  { crop: "Potato", hindi: "आलू", minPrice: 1200, maxPrice: 1950, unit: "INR / Quintal", moistureLimit: "Dry skin" },
-];
-
-router.get("/mandi", async (_req, res) => {
-  const cache = await readOfflineCache();
-  const daily = cache.lastForecast?.daily || {};
-  const current = cache.lastForecast?.current || {};
-  const rain72h = (daily.precipitation_sum || []).slice(0, 3).reduce((a, b) => a + (b || 0), 0);
-  const humidity = current.relative_humidity_2m ?? null;
-  const wind = current.wind_speed_10m ?? null;
-
-  let harvestAdvice = "Dry 72h outlook — favorable for harvesting, sun-drying, and Mandi transport.";
-  if (rain72h >= 5) {
-    harvestAdvice = `Rain expected (${rain72h.toFixed(1)} mm in 72h) — cover grain/produce with tarpaulin and delay open-air threshing.`;
-  } else if (humidity !== null && humidity >= 80) {
-    harvestAdvice = `High humidity (${humidity}%) — dry grain thoroughly before bagging to prevent storage spoilage.`;
-  } else if (wind !== null && wind >= 35) {
-    harvestAdvice = `Strong wind (${wind} km/h) — secure lightweight produce and tarpaulins during Mandi transit.`;
-  }
-
-  return res.json({
-    isReferenceData: true,
-    notice: "Sample reference price ranges for demonstration only — NOT live Agmarknet/e-NAM market prices.",
-    city: cache.lastForecast?.city || "Selected Region",
-    telemetry72h: {
-      rain72hMm: Number(rain72h.toFixed(1)),
-      humidityPct: humidity,
-      windKmh: wind,
-      harvestAdvice,
-    },
-    crops: REFERENCE_MANDI_CROPS,
-    last_updated: cache.lastForecast?.fetchedAt || new Date().toISOString(),
-  });
-});
-
 export default router;
