@@ -45,7 +45,7 @@ export default function AlertCard({ alert }) {
       className={`rounded-2xl border p-4 sm:p-5 shadow-lg ${style.border} ${style.bg} ${style.glow} transition-colors`}
     >
       <div className="flex items-center gap-2.5 mb-2">
-        <span className="text-xl">{style.icon}</span>
+        <span className="text-xl" aria-hidden="true">{alert.icon || style.icon}</span>
         <span className="font-bold text-white text-sm sm:text-base tracking-tight">{alert.title}</span>
         <span
           className={`ml-auto text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-0.5 rounded-full ${style.badge}`}
@@ -56,8 +56,20 @@ export default function AlertCard({ alert }) {
       <p className="text-slate-200 text-xs sm:text-sm leading-relaxed pl-7">{alert.message}</p>
       {alert.action && (
         <div className="mt-2.5 pt-2 border-t border-slate-700/50 pl-7 text-xs text-amber-300/95 flex items-start gap-1.5 font-medium">
-          <span>💡</span>
+          <span aria-hidden="true">💡</span>
           <span>{alert.action}</span>
+        </div>
+      )}
+      {alert.url && (
+        <div className="mt-2 pl-7">
+          <a
+            href={alert.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[11px] font-bold text-sky-400 hover:underline inline-flex items-center gap-1"
+          >
+            Source details &rarr;
+          </a>
         </div>
       )}
     </div>

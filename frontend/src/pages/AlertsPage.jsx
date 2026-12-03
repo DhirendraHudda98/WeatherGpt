@@ -7,6 +7,7 @@ import { CardSkeleton } from "../components/Skeleton.jsx";
 
 const MiniSparkline = lazy(() => import("../components/MiniSparkline.jsx"));
 const IndiaAlertMap = lazy(() => import("../components/IndiaAlertMap.jsx"));
+const DisasterPanel = lazy(() => import("../components/DisasterPanel.jsx"));
 
 const SEVERITY_RANK = { severe: 0, high: 1, orange: 1, moderate: 2, medium: 2, yellow: 2, low: 3, green: 3 };
 
@@ -87,7 +88,7 @@ export function formatCacheAge(isoString) {
 }
 
 export default function AlertsPage() {
-  const { alerts, city, selectCity, isOffline, lastUpdated } = useWeatherContext();
+  const { alerts, city, selectCity, isOffline, lastUpdated, disasterNearby, disasterEvents, t } = useWeatherContext();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -164,6 +165,32 @@ export default function AlertsPage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // Fire in-session browser notification once per new severe earthquake or tsunami screening near city
+  useEffect(() => {
+    if (notifStatus !== "granted" || typeof Notification === "undefined") return;
+    const critical = (disasterNearby || []).filter(
+      (d) => (d.type === "earthquake" && d.severity === "severe") || d.type === "tsunami"
+    );
+    if (critical.length === 0) return;
+    try {
+      const seen = JSON.parse(localStorage.getItem("weathergpt_notified_disasters") || "[]");
+      const seenSet = new Set(Array.isArray(seen) ? seen : []);
+      let updated = false;
+      for (const ev of critical) {
+        if (!seenSet.has(ev.id)) {
+          new Notification(`WeatherGPT Disaster Screening — ${city.name}`, {
+            body: `${ev.title} (${ev.distanceKm} km away). Automated awareness only; check IMD/INCOIS.`,
+          });
+          seenSet.add(ev.id);
+          updated = true;
+        }
+      }
+      if (updated) {
+        localStorage.setItem("weathergpt_notified_disasters", JSON.stringify([...seenSet].slice(-50)));
+      }
+    } catch {}
+  }, [disasterNearby, notifStatus, city.name]);
 
   const enableAlertsNotification = async () => {
     if (typeof Notification === "undefined") {
@@ -301,12 +328,12 @@ export default function AlertsPage() {
         <div>
           <h1 className="text-2xl sm:text-3xl font-black text-white flex items-center gap-2">
             <span aria-hidden="true">⚠️</span>
-            <span className="aurora-text">Whole-India & City Weather Alerts</span>
+            <span className="aurora-text">Weather &amp; Disaster Alerts</span>
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1">
             Pan-India hazard monitor across 18 agro-climatic hubs + {city.name}.{" "}
             <span className="text-amber-200/90 font-medium">
-              Based on Open-Meteo forecast, not an official IMD warning.
+              Automated Open-Meteo, USGS &amp; GDACS awareness only — not an official IMD/INCOIS warning.
             </span>
           </p>
         </div>
@@ -375,6 +402,18 @@ export default function AlertsPage() {
             }`}
           >
             📍 {city.name} Alerts ({realCityAlertsCount})
+          </button>
+          <button
+            role="tab"
+            aria-selected={activeTab === "disasters"}
+            onClick={() => updateParam("tab", "disasters", "india")}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all focus-visible:ring-2 focus-visible:ring-amber-400 focus:outline-none ${
+              activeTab === "disasters"
+                ? "bg-amber-500 text-slate-950 shadow-md"
+                : "text-slate-300 hover:text-white"
+            }`}
+          >
+            🌍 {t("tabDisasters")} ({(disasterNearby || []).length})
           </button>
         </div>
 
@@ -528,7 +567,11 @@ export default function AlertsPage() {
           {/* Map View */}
           {!loadingIndia && indiaData && viewMode === "map" && (
             <Suspense fallback={<CardSkeleton />}>
-              <IndiaAlertMap regions={filteredRegions} onSelectHub={(hub) => setSelectedHub(hub)} />
+              <IndiaAlertMap
+                regions={filteredRegions}
+                disasterEvents={disasterEvents}
+                onSelectHub={(hub) => setSelectedHub(hub)}
+              />
             </Suspense>
           )}
 
@@ -738,15 +781,22 @@ export default function AlertsPage() {
         </div>
       )}
 
+      {/* ── TAB 3: EARTHQUAKE & DISASTERS ───────────────────────────────────── */}
+      {activeTab === "disasters" && (
+        <Suspense fallback={<CardSkeleton />}>
+          <DisasterPanel city={city} />
+        </Suspense>
+      )}
+
       {/* Rule Threshold Reference & Source Footer */}
       <div className="glass-card p-6 space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
             <span aria-hidden="true">📋</span>
-            <span>Alert Severity & Advisory Thresholds</span>
+            <span>Alert Severity &amp; Advisory Thresholds</span>
           </h3>
           <span className="text-xs text-slate-300">
-            Source: Open-Meteo forecast (not an official IMD warning)
+            Sources: Open-Meteo, USGS &amp; GDACS (automated screening — not an official IMD/INCOIS warning)
           </span>
         </div>
         <div className="overflow-x-auto">
@@ -795,6 +845,24 @@ export default function AlertsPage() {
                 <td className="py-2.5 px-4 text-amber-300">&gt; 40 km/h</td>
                 <td className="py-2.5 px-4"><span className="text-orange-300 font-bold">🔶 Orange (High)</span></td>
                 <td className="py-2.5 pl-4 text-slate-300">High chemical spray drift risk; secure structures and tall crops.</td>
+              </tr>
+              <tr>
+                <td className="py-2.5 pr-4 font-semibold text-white">Earthquake (USGS)</td>
+                <td className="py-2.5 px-4 text-rose-300">M&ge;7 Red · M&ge;6 Orange · M&ge;5 Yellow (&le;48h)</td>
+                <td className="py-2.5 px-4"><span className="text-red-300 font-bold">🌋 Severe / High / Mod</span></td>
+                <td className="py-2.5 pl-4 text-slate-300">Drop, Cover, Hold On; check bunds, canals, gas leaks, grain stores.</td>
+              </tr>
+              <tr>
+                <td className="py-2.5 pr-4 font-semibold text-white">Tsunami Watch (screening)</td>
+                <td className="py-2.5 px-4 text-sky-300">M&ge;6.5, depth &le;100 km (Andaman/Makran) or tsunami=1</td>
+                <td className="py-2.5 px-4"><span className="text-orange-300 font-bold">🌊 Screening (High/Severe)</span></td>
+                <td className="py-2.5 pl-4 text-slate-300">Automated screening only; verify with INCOIS &amp; move inland on strong coastal shaking.</td>
+              </tr>
+              <tr>
+                <td className="py-2.5 pr-4 font-semibold text-white">Cyclone / Flood / Wildfire (GDACS)</td>
+                <td className="py-2.5 px-4 text-amber-300">GDACS Red / Orange alert levels</td>
+                <td className="py-2.5 px-4"><span className="text-red-300 font-bold">🌀 Red / Orange</span></td>
+                <td className="py-2.5 pl-4 text-slate-300">Follow IMD &amp; NDMA advisories; secure livestock, seed, and equipment.</td>
               </tr>
             </tbody>
           </table>

@@ -30,6 +30,7 @@ export default function Dashboard() {
     weatherData,
     airQualityData,
     alerts,
+    disasterNearby,
     loading,
     error,
     isOffline,
@@ -123,10 +124,42 @@ export default function Dashboard() {
     [alerts]
   );
   const topAlert = realAlerts[0];
+  const severeDisasterNearCity = useMemo(
+    () =>
+      (disasterNearby || []).filter(
+        (d) => (d.type === "earthquake" && d.severity === "severe") || d.type === "tsunami"
+      ),
+    [disasterNearby]
+  );
   const ageInfo = formatRelativeTime(lastUpdated);
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* Severe Earthquake / Tsunami Screening Top Banner */}
+      {severeDisasterNearCity.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-500/70 bg-red-950/60 px-4 py-3 flex items-center justify-between gap-3 flex-wrap shadow-lg"
+        >
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm text-red-100">
+            <span className="text-lg" aria-hidden="true">🌋</span>
+            <div>
+              <strong className="font-extrabold text-red-200">
+                {severeDisasterNearCity[0].title}
+              </strong>
+              <span className="ml-2 text-red-200/90">
+                ({severeDisasterNearCity[0].distanceKm} km from {city.name} · Automated awareness screening, not an official warning)
+              </span>
+            </div>
+          </div>
+          <Link
+            to="/alerts?tab=disasters"
+            className="text-xs font-extrabold px-3 py-1.5 rounded-xl bg-red-500 text-white hover:bg-red-400 transition-colors shrink-0"
+          >
+            Disaster Details &rarr;
+          </Link>
+        </div>
+      )}
       {/* Compact Hero (keeps weather card visible above the fold) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1">
         <div>

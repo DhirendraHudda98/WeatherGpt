@@ -221,6 +221,24 @@ export async function saveCachedIndiaAlerts(indiaAlerts, opts = {}) {
   }
 }
 
+export async function saveCachedDisasters(disastersPayload, opts = {}) {
+  try {
+    const events = Array.isArray(disastersPayload?.events)
+      ? disastersPayload.events.slice(0, 150)
+      : [];
+    await mutateCache((cache) => {
+      cache.lastDisasters = {
+        events,
+        summary: disastersPayload?.summary || { total: events.length, byType: {}, bySeverity: {} },
+        sources: disastersPayload?.sources || {},
+        fetchedAt: new Date().toISOString(),
+      };
+    }, opts);
+  } catch (err) {
+    logger.error({ err: err.message }, "Failed to write disasters to offlineCache.json");
+  }
+}
+
 export async function getCacheStatus(overridePath) {
   const cache = await readOfflineCache(overridePath);
   const hasForecast = Boolean(cache.lastForecast && cache.lastForecast.current);

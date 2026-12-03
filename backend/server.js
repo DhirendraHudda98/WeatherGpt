@@ -5,6 +5,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import weatherRouter from "./routes/weather.js";
 import aiRouter from "./routes/ai.js";
+import disastersRouter from "./routes/disasters.js";
 import { logger, httpLogger } from "./utils/logger.js";
 import { checkOllamaStatus } from "./utils/ollama.js";
 import { getCacheStatus } from "./utils/cache.js";
@@ -62,6 +63,7 @@ app.use(express.json({ limit: "1mb" }));
 // ── Routes ──────────────────────────────────────────────────────────────────
 app.use("/api", weatherRouter);
 app.use("/api", aiRouter);
+app.use("/api", disastersRouter);
 
 // ── Health check ─────────────────────────────────────────────────────────────
 app.get("/", (_req, res) =>
@@ -77,6 +79,7 @@ app.get("/", (_req, res) =>
       "GET /api/air?lat=28.61&lon=77.23",
       "GET /api/history?lat=28.61&lon=77.23",
       "GET /api/india-alerts",
+      "GET /api/disasters?lat=28.61&lon=77.23",
       "GET /api/cache-status",
       "POST /api/ask",
       "POST /api/transcribe",

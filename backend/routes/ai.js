@@ -5,6 +5,7 @@ import { readOfflineCache } from "../utils/cache.js";
 import { logUserQuery, fetchRecentQueries } from "../utils/supabase.js";
 import { logger } from "../utils/logger.js";
 import { resolveMentionedCity, fetchCityContextOnTheFly } from "../utils/cityResolver.js";
+import { disasterContextForPrompt } from "../utils/disasters.js";
 import {
   askBodySchema,
   transcribeBodySchema,
@@ -177,6 +178,12 @@ router.post("/ask", async (req, res) => {
       ? activeAlerts.map((a) => `[${a.severity?.toUpperCase() || "ALERT"}] ${a.title}: ${a.message} -> Advice: ${a.action}`).join("\n")
       : "No active hazard alerts.";
 
+  const disasterSummary = disasterContextForPrompt(
+    cache.lastDisasters?.events,
+    city?.latitude ?? activeForecast?.latitude,
+    city?.longitude ?? activeForecast?.longitude
+  );
+
   const LANGUAGE_NAMES = {
     hi: "Hindi (हिंदी)",
     ta: "Tamil (தமிழ்)",
@@ -233,6 +240,9 @@ ${historySummaryText}
 
 Active System Alerts:
 ${activeAlertsList}
+
+Earthquake / Tsunami / Disaster Screening (automated, unofficial):
+${disasterSummary}
 
 User Question: "${question}"
 

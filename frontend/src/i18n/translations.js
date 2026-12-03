@@ -449,6 +449,103 @@ export const SUGGESTED_QUESTIONS_BY_LANG = {
   ],
 };
 
+export const DISASTER_TRANSLATIONS = {
+  en: {
+    tabDisasters: "Earthquake & Disasters",
+    disasterDisclaimer: "Awareness only — NOT an official warning. Call 112 in an emergency.",
+    nearCityLabel: "Near",
+    regionMonitorLabel: "India & Indian Ocean Monitor",
+    pastMinorLabel: "Past week and minor events",
+    noNearbyDisasters: "No significant disaster alerts within range of this city.",
+  },
+  hi: {
+    tabDisasters: "भूकंप और आपदाएं",
+    disasterDisclaimer: "केवल जागरूकता के लिए — आधिकारिक चेतावनी नहीं। आपातकाल में 112 पर कॉल करें।",
+    nearCityLabel: "निकट",
+    regionMonitorLabel: "भारत और हिंद महासागर मॉनिटर",
+    pastMinorLabel: "पिछले सप्ताह और मामूली घटनाएं",
+    noNearbyDisasters: "इस शहर के पास कोई बड़ा आपदा अलर्ट नहीं है।",
+  },
+  ta: {
+    tabDisasters: "நிலநடுக்கம் & பேரிடர்கள்",
+    disasterDisclaimer: "விழிப்புணர்வுக்கு மட்டுமே — அதிகாரப்பூர்வ எச்சரிக்கை அல்ல. அவசரத்திற்கு 112 ஐ அழைக்கவும்.",
+    nearCityLabel: "அருகில்",
+    regionMonitorLabel: "இந்தியா & இந்தியப் பெருங்கடல் கண்காணிப்பு",
+    pastMinorLabel: "கடந்த வாரம் மற்றும் சிறிய நிகழ்வுகள்",
+    noNearbyDisasters: "இந்த நகரத்திற்கு அருகில் பெரிய பேரிடர் எச்சரிக்கை இல்லை.",
+  },
+  or: {
+    tabDisasters: "ଭୂମିକମ୍ପ ଓ ବିପର୍ଯ୍ୟୟ",
+    disasterDisclaimer: "କେବଳ ସଚେତନତା ପାଇଁ — ସରକାରୀ ସତର୍କତା ନୁହେଁ। ଜରୁରୀକାଳୀନ ପରିସ୍ଥିତିରେ 112 କୁ କଲ୍ କରନ୍ତୁ।",
+    nearCityLabel: "ନିକଟରେ",
+    regionMonitorLabel: "ଭାରତ ଓ ଭାରତ ମହାସାଗର ମନିଟର୍",
+    pastMinorLabel: "ଗତ ସପ୍ତାହ ଓ ସାମାନ୍ୟ ଘଟଣା",
+    noNearbyDisasters: "ଏହି ସହର ନିକଟରେ କୌଣସି ବଡ଼ ବିପର୍ଯ୍ୟୟ ସତର୍କତା ନାହିଁ।",
+  },
+  bn: {
+    tabDisasters: "ভূমিকম্প ও দুর্যোগ",
+    disasterDisclaimer: "শুধুমাত্র সচেতনতার জন্য — সরকারি সতর্কবার্তা নয়। জরুরি প্রয়োজনে 112 নম্বরে কল করুন।",
+    nearCityLabel: "কাছে",
+    regionMonitorLabel: "ভারত ও ভারত মহাসাগর মনিটর",
+    pastMinorLabel: "গত সপ্তাহ ও ছোট ঘটনা",
+    noNearbyDisasters: "এই শহরের কাছে কোনো বড় দুর্যোগ সতর্কতা নেই।",
+  },
+  mr: {
+    tabDisasters: "भूकंप व आपत्ती",
+    disasterDisclaimer: "फक्त जनजागृतीसाठी — अधिकृत इशारा नाही. आपत्कालीन परिस्थितीत 112 वर कॉल करा.",
+    nearCityLabel: "जवळ",
+    regionMonitorLabel: "भारत आणि हिंदी महासागर मॉनिटर",
+    pastMinorLabel: "मागील आठवडा व किरकोळ घटना",
+    noNearbyDisasters: "या शहराभोवती कोणताही मोठा आपत्ती इशारा नाही.",
+  },
+  te: {
+    tabDisasters: "భూకంపం & విపత్తులు",
+    disasterDisclaimer: "అవగాహన కోసం మాత్రమే — అధికారిక హెచ్చరిక కాదు. అత్యవసరంలో 112 కు కాల్ చేయండి.",
+    nearCityLabel: "సమీపంలో",
+    regionMonitorLabel: "భారతదేశం & హిందూ మహాసముద్రం మానిటర్",
+    pastMinorLabel: "గత వారం & చిన్న సంఘటనలు",
+    noNearbyDisasters: "ఈ నగరానికి సమీపంలో పెద్ద విపత్తు హెచ్చరిక లేదు.",
+  },
+  gu: {
+    tabDisasters: "ધરતીકંપ અને આપત્તિઓ",
+    disasterDisclaimer: "ફક્ત જાગૃતિ માટે — સત્તાવાર ચેતવણી નથી. કટોકટીમાં 112 પર કૉલ કરો.",
+    nearCityLabel: "નજીક",
+    regionMonitorLabel: "ભારત અને હિંદ મહાસાગર મોનિટર",
+    pastMinorLabel: "ગયા અઠવાડિયાની અને નાની ઘટનાઓ",
+    noNearbyDisasters: "આ શહેરની આસપાસ કોઈ મોટી આપત્તિ ચેતવણી નથી.",
+  },
+  pa: {
+    tabDisasters: "ਭੂਚਾਲ ਅਤੇ ਆਫ਼ਤਾਂ",
+    disasterDisclaimer: "ਸਿਰਫ਼ ਜਾਗਰੂਕਤਾ ਲਈ — ਅਧਿਕਾਰਤ ਚੇਤਾਵਨੀ ਨਹੀਂ। ਐਮਰਜੈਂਸੀ ਵਿੱਚ 112 'ਤੇ ਕਾਲ ਕਰੋ।",
+    nearCityLabel: "ਨੇੜੇ",
+    regionMonitorLabel: "ਭਾਰਤ ਅਤੇ ਹਿੰਦ ਮਹਾਸਾਗਰ ਮਾਨੀਟਰ",
+    pastMinorLabel: "ਪਿਛਲਾ ਹਫ਼ਤਾ ਅਤੇ ਛੋਟੀਆਂ ਘਟਨਾਵਾਂ",
+    noNearbyDisasters: "ਇਸ ਸ਼ਹਿਰ ਦੇ ਨੇੜੇ ਕੋਈ ਵੱਡੀ ਆਫ਼ਤ ਚੇਤਾਵਨੀ ਨਹੀਂ ਹੈ।",
+  },
+  kn: {
+    tabDisasters: "ಭೂಕಂಪ ಮತ್ತು ವಿಪತ್ತುಗಳು",
+    disasterDisclaimer: "ಜಾಗೃತಿಗಾಗಿ ಮಾತ್ರ — ಅಧಿಕೃತ ಎಚ್ಚರಿಕೆ ಅಲ್ಲ. ತುರ್ತು ಸಂದರ್ಭದಲ್ಲಿ 112 ಕ್ಕೆ ಕರೆ ಮಾಡಿ.",
+    nearCityLabel: "ಹತ್ತಿರ",
+    regionMonitorLabel: "ಭಾರತ ಮತ್ತು ಹಿಂದೂ ಮಹಾಸಾಗರ ಮಾನಿಟರ್",
+    pastMinorLabel: "ಕಳೆದ ವಾರ ಮತ್ತು ಸಣ್ಣ ಘಟನೆಗಳು",
+    noNearbyDisasters: "ಈ ನಗರದ ಹತ್ತಿರ ಯಾವುದೇ ಪ್ರಮುಖ ವಿಪತ್ತು ಎಚ್ಚರಿಕೆ ಇಲ್ಲ.",
+  },
+  ml: {
+    tabDisasters: "ഭൂകമ്പവും ദുരന്തങ്ങളും",
+    disasterDisclaimer: "ബോധവൽക്കരണത്തിന് മാത്രം — ഔദ്യോഗിക മുന്നറിയിപ്പല്ല. അടിയന്തര സാഹചര്യത്തിൽ 112 വിളിക്കുക.",
+    nearCityLabel: "സമീപം",
+    regionMonitorLabel: "ഇന്ത്യ & ഇന്ത്യൻ മഹാസമുദ്ര മോണിറ്റർ",
+    pastMinorLabel: "കഴിഞ്ഞ ആഴ്ചയും ചെറിയ സംഭവങ്ങളും",
+    noNearbyDisasters: "ഈ നഗരത്തിന് സമീപം വലിയ ദുരന്ത മുന്നറിയിപ്പുകളൊന്നുമില്ല.",
+  },
+};
+
 export function t(lang, key) {
-  return TRANSLATIONS[lang]?.[key] || TRANSLATIONS.en[key] || key;
+  return (
+    TRANSLATIONS[lang]?.[key] ||
+    DISASTER_TRANSLATIONS[lang]?.[key] ||
+    TRANSLATIONS.en[key] ||
+    DISASTER_TRANSLATIONS.en[key] ||
+    key
+  );
 }
