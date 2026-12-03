@@ -12,13 +12,15 @@ const CACHE_FILE = path.join(__dirname, "..", "offlineCache.json");
 export function readOfflineCache() {
   try {
     if (!fs.existsSync(CACHE_FILE)) {
-      return { lastForecast: null, lastAirQuality: null };
+      const initial = { lastForecast: null, lastAirQuality: null, lastHistory: null, lastIndiaAlerts: null };
+      fs.writeFileSync(CACHE_FILE, JSON.stringify(initial, null, 2), "utf-8");
+      return initial;
     }
     const raw = fs.readFileSync(CACHE_FILE, "utf-8");
     return JSON.parse(raw);
   } catch (err) {
     console.warn("Failed to read offlineCache.json:", err.message);
-    return { lastForecast: null, lastAirQuality: null };
+    return { lastForecast: null, lastAirQuality: null, lastHistory: null, lastIndiaAlerts: null };
   }
 }
 

@@ -14,8 +14,8 @@
   - Click any city card to inspect full location coordinates, live metrics, and all active alert descriptions.
 * **📊 Last 6 Months Seasonal Trends & 24-Hour Spray Planner (`/history`)**
   - Fetches 180-day historical climate data from Open-Meteo Archive (`GET /api/history`), renders monthly rainfall/temperature Recharts, enriches AI context, and includes a **24-Hour Crop Spray Planner** (`SAFE` / `CAUTION` / `AVOID`) + **Print/PDF Report**.
-* **🌾 Mandi Bhav & Weather-Correlated Harvest Advisory (`/mandi`)**
-  - Displays reference Mandi price ranges (`₹ / Quintal`) paired with 72-hour rainfall, humidity, and wind harvest advisories for Wheat, Paddy, Mustard, Tomato, Onion, and Potato.
+* **🗺️ Live Weather & Air Quality Map (`/air-quality` & Dashboard)**
+  - Interactive React-Leaflet map over OpenStreetMap with Open-Meteo live telemetry, NO₂-coded air-quality circle, and optional OpenWeatherMap tile overlays (`VITE_OWM_KEY`).
 * **🗣️ 11 Indian Languages + Voice Input & Audio Output**
   - Global `🌐` language switcher supporting **English, Hindi, Tamil, Odia, Bengali, Marathi, Telugu, Gujarati, Punjabi, Kannada, and Malayalam** across UI, AI Assistant, Web Speech mic (`STT`), and `🔊 Listen` / `Auto-Read` (`TTS`).
 * **📱 Progressive Web App (PWA) & 3D Glassmorphism Bento UI**
@@ -30,19 +30,19 @@
 ## 📁 Project Structure
 
 ```text
-weathergpt/
 ├── backend/
 │   ├── routes/
-│   │   ├── weather.js          # /api/search-city, /api/weather, /api/air-quality, /api/history, /api/mandi, /api/india-alerts, /api/cache-status
-│   │   └── ai.js               # /api/ask (Online-first Cloud LLM -> Offline Ollama fallback)
+│   │   ├── weather.js          # /api/search-city, /api/reverse-geocode, /api/weather, /api/air-quality, /api/air, /api/history, /api/india-alerts, /api/cache-status
+│   │   └── ai.js               # /api/ask, /api/transcribe, /api/chat-history, /api/ai/status
 │   ├── utils/
 │   │   ├── alerts.js           # 10-rule agro & meteorological hazard engine
 │   │   ├── cache.js            # Offline cache manager (backend/offlineCache.json)
 │   │   ├── ollama.js           # Local Ollama client (http://localhost:11434/api/chat)
-│   │   ├── onlineLlm.js        # Online Cloud LLM client
-│   │   └── supabase.js         # Supabase PostgreSQL logging (service-role)
-│   ├── offlineCache.json       # Persistent offline cache (forecast, AQI, 6M history, India alerts)
-│   ├── server.js               # Express entrypoint
+│   │   ├── onlineLlm.js        # Online Cloud LLM client (Groq + auto-discovery)
+│   │   ├── supabase.js         # Supabase PostgreSQL logging (service-role)
+│   │   └── validators.js       # Zod request validation schemas
+│   ├── offlineCache.sample.json # Sample offline cache structure (runtime offlineCache.json is gitignored)
+│   ├── server.js               # Express entrypoint (helmet, CORS allow-list, rate limits)
 │   └── package.json
 ├── frontend/
 │   ├── public/
@@ -50,16 +50,19 @@ weathergpt/
 │   │   ├── sw.js               # Offline shell service worker
 │   │   └── weather-icon.svg
 │   ├── src/
-│   │   ├── components/         # CitySearch, WeatherCard, AlertCard, ForecastCard, AgroPestWidget, Charts, UI Primitives
+│   │   ├── components/         # CitySearch, WeatherCard, WeatherMap, AlertCard, IndiaAlertMap, ThemeProvider, ThemeToggle, Charts, UI Primitives
 │   │   ├── context/            # WeatherContext.jsx (City, Forecast, AQI, Language, Offline state)
+│   │   ├── hooks/              # useWeatherMapData.js
 │   │   ├── i18n/               # translations.js (11 Indian languages)
-│   │   ├── pages/              # Dashboard, Forecast, HistoryPage, AirQualityPage, MandiPage, Assistant, OfflineStatusPage, AlertsPage
-│   │   ├── App.jsx             # Lazy-loaded routes & 6-tab Glass Navbar
-│   │   └── index.css           # Dark aurora gradients, Glassmorphism & 3D Bento styles
+│   │   ├── pages/              # Dashboard, Forecast, HistoryPage, AirQualityPage, Assistant, OfflineStatusPage, AlertsPage
+│   │   ├── App.jsx             # Lazy-loaded routes & Navbar
+│   │   └── index.css           # Dark/Light CSS variables & Liquefy UI styles
 │   └── vite.config.js          # Proxy + manualChunks splitting
 └── supabase/
     └── schema.sql              # user_queries & cached_forecasts tables with RLS
 ```
+
+> **Security Note:** If an earlier OpenWeatherMap key (`VITE_OWM_KEY`) was ever committed to git history, revoke and regenerate it in the OpenWeatherMap dashboard. Never commit `.env` or `.env.local` files.
 
 ---
 

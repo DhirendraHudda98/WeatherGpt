@@ -1,15 +1,58 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 import weatherRouter from "./routes/weather.js";
 import aiRouter from "./routes/ai.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// ── Middleware ──────────────────────────────────────────────────────────────
-app.use(cors({ origin: "*" }));
-app.use(express.json({ limit: "10mb" }));
+// ── Security Headers & CORS Allow-List ──────────────────────────────────────
+app.use(helmet());
+
+const allowedOrigins = (process.env.CORS_ORIGINS || "http://localhost:5173")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Allow same-origin / server-to-server / curl requests with no Origin header
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Origin not allowed by CORS"));
+    },
+  })
+);
+
+// ── Rate Limiting ───────────────────────────────────────────────────────────
+const generalLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests. Please try again in a minute." },
+});
+
+const aiStrictLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many AI or transcription requests. Please wait a minute." },
+});
+
+app.use("/api", generalLimiter);
+app.use("/api/ask", aiStrictLimiter);
+app.use("/api/transcribe", aiStrictLimiter);
+
+// ── Body Parsers (1 MB global; larger limit only for /api/transcribe) ───────
+app.use("/api/transcribe", express.json({ limit: "8mb" }));
+app.use(express.json({ limit: "1mb" }));
 
 // ── Routes ──────────────────────────────────────────────────────────────────
 app.use("/api", weatherRouter);
@@ -18,25 +61,45 @@ app.use("/api", aiRouter);
 // ── Health check ─────────────────────────────────────────────────────────────
 app.get("/", (_req, res) =>
   res.json({
-    status: "WeatherGPT API running ✅",
+    status: "WeatherGPT API running",
     mode: "Offline-First AI Weather & Agro Advisory",
     endpoints: [
       "GET /api/search-city?city=Delhi",
+      "GET /api/reverse-geocode?lat=28.61&lon=77.23",
       "GET /api/weather?lat=28.61&lon=77.23&days=7",
       "GET /api/air-quality?lat=28.61&lon=77.23",
+      "GET /api/air?lat=28.61&lon=77.23",
+      "GET /api/history?lat=28.61&lon=77.23",
+      "GET /api/india-alerts",
       "GET /api/cache-status",
       "POST /api/ask",
+      "POST /api/transcribe",
+      "GET /api/chat-history",
+      "GET /api/ai/status",
     ],
   })
 );
 
 // ── Global error handler ─────────────────────────────────────────────────────
 app.use((err, _req, res, _next) => {
+  if (err?.type === "entity.too.large") {
+    return res.status(413).json({ error: "Request payload too large." });
+  }
+  if (err?.message === "Origin not allowed by CORS") {
+    return res.status(403).json({ error: "CORS origin denied." });
+  }
+  const isProd = process.env.NODE_ENV === "production";
   console.error("Server Error:", err);
-  res.status(500).json({ error: err.message || "Internal server error" });
+  res.status(err?.status || 500).json({
+    error: isProd ? "Internal server error" : err?.message || "Internal server error",
+  });
 });
 
-app.listen(PORT, () => {
-  console.log(`🌤  WeatherGPT Backend running at http://localhost:${PORT}`);
-  console.log(`🧠  Local LLM configured at: ${process.env.OLLAMA_URL || "http://localhost:11434/api/chat"}`);
-});
+if (process.env.NODE_ENV !== "test") {
+  app.listen(PORT, () => {
+    console.log(`WeatherGPT Backend running at http://localhost:${PORT}`);
+    console.log(`Local LLM configured at: ${process.env.OLLAMA_URL || "http://localhost:11434/api/chat"}`);
+  });
+}
+
+export default app;

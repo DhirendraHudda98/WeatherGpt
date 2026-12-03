@@ -10,17 +10,23 @@ import {
 } from "../utils/cache.js";
 import { syncForecastToSupabase } from "../utils/supabase.js";
 import { checkOllamaStatus } from "../utils/ollama.js";
+import {
+  coordsQuerySchema,
+  weatherQuerySchema,
+  searchCityQuerySchema,
+  formatZodError,
+} from "../utils/validators.js";
 
 const router = Router();
 
 // ── GET /api/search-city?city=Delhi ─────────────────────────────────────────
 router.get("/search-city", async (req, res) => {
-  const { city } = req.query;
-  if (!city || city.trim() === "") {
-    return res.status(400).json({ error: "city query parameter is required" });
+  const parsed = searchCityQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    return res.status(400).json({ error: formatZodError(parsed.error) });
   }
 
-  const query = city.trim();
+  const query = parsed.data.city;
 
   try {
     const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
@@ -89,11 +95,11 @@ router.get("/search-city", async (req, res) => {
 
 // ── GET /api/reverse-geocode?lat=31.25&lon=75.70 ────────────────────────────
 router.get("/reverse-geocode", async (req, res) => {
-  const lat = Number(req.query.lat);
-  const lon = Number(req.query.lon);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    return res.status(400).json({ error: "Valid lat and lon query parameters are required" });
+  const parsed = coordsQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    return res.status(400).json({ error: formatZodError(parsed.error) });
   }
+  const { lat, lon } = parsed.data;
 
   try {
     const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(
@@ -154,11 +160,11 @@ router.get("/reverse-geocode", async (req, res) => {
 
 // ── GET /api/air?lat=&lon= (Optional OpenWeatherMap Air Pollution source) ──
 router.get("/air", async (req, res) => {
-  const lat = Number(req.query.lat);
-  const lon = Number(req.query.lon);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    return res.status(400).json({ error: "Valid lat and lon query parameters are required" });
+  const parsed = coordsQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    return res.status(400).json({ error: formatZodError(parsed.error) });
   }
+  const { lat, lon } = parsed.data;
 
   const owmKey = process.env.OWM_KEY;
   if (!owmKey) {
@@ -194,13 +200,12 @@ router.get("/air", async (req, res) => {
 
 // ── GET /api/weather?lat=28.61&lon=77.23&days=7 ──────────────────────────────
 router.get("/weather", async (req, res) => {
-  const { lat, lon, days = "7", cityName } = req.query;
-
-  if (!lat || !lon) {
-    return res.status(400).json({ error: "lat and lon query parameters are required" });
+  const parsed = weatherQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    return res.status(400).json({ error: formatZodError(parsed.error) });
   }
 
-  const forecastDays = Math.min(Math.max(parseInt(days, 10) || 7, 1), 16);
+  const { lat, lon, days: forecastDays, cityName } = parsed.data;
 
   try {
     const forecastUrl =
@@ -299,11 +304,11 @@ router.get("/weather", async (req, res) => {
 
 // ── GET /api/air-quality?lat=28.61&lon=77.23 ────────────────────────────────
 router.get("/air-quality", async (req, res) => {
-  const { lat, lon, cityName } = req.query;
-
-  if (!lat || !lon) {
-    return res.status(400).json({ error: "lat and lon query parameters are required" });
+  const parsed = coordsQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    return res.status(400).json({ error: formatZodError(parsed.error) });
   }
+  const { lat, lon, cityName } = parsed.data;
 
   try {
     const aqUrl =
@@ -372,11 +377,11 @@ router.get("/cache-status", async (_req, res) => {
 // ── GET /api/history?lat=28.61&lon=77.23&cityName=Delhi ─────────────────────
 // Fetches last 6 months (180 days) from Open-Meteo Archive API with offline fallback
 router.get("/history", async (req, res) => {
-  const { lat, lon, cityName } = req.query;
-
-  if (!lat || !lon) {
-    return res.status(400).json({ error: "lat and lon query parameters are required" });
+  const parsed = coordsQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    return res.status(400).json({ error: formatZodError(parsed.error) });
   }
+  const { lat, lon, cityName } = parsed.data;
 
   const resolvedCity = cityName || "Selected Location";
 

@@ -4,6 +4,12 @@ import { askOllama, checkOllamaStatus } from "../utils/ollama.js";
 import { readOfflineCache } from "../utils/cache.js";
 import { logUserQuery, fetchRecentQueries } from "../utils/supabase.js";
 import { generateAlerts } from "../utils/alerts.js";
+import {
+  askBodySchema,
+  transcribeBodySchema,
+  chatHistoryQuerySchema,
+  formatZodError,
+} from "../utils/validators.js";
 
 const NON_CITY_WORDS = new Set([
   "today", "tomorrow", "tonight", "yesterday", "morning", "evening", "afternoon", "night",
@@ -84,7 +90,11 @@ router.get("/ai/status", async (_req, res) => {
 // ── GET /api/chat-history ────────────────────────────────────────────────────
 // Returns recent Q&A history from Supabase (gracefully returns [] if offline)
 router.get("/chat-history", async (req, res) => {
-  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
+  const parsed = chatHistoryQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    return res.status(400).json({ error: formatZodError(parsed.error) });
+  }
+  const { limit } = parsed.data;
   const rows = await fetchRecentQueries(limit);
   res.json({
     count: rows.length,
@@ -95,12 +105,13 @@ router.get("/chat-history", async (req, res) => {
 // ── POST /api/transcribe ────────────────────────────────────────────────────
 // Accepts base64 audio from browser MediaRecorder -> Groq Whisper (works in Brave/Chrome/Edge/Firefox)
 router.post("/transcribe", async (req, res) => {
-  const { audioBase64, mimeType = "audio/webm", language = "en" } = req.body;
+  const parsed = transcribeBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: formatZodError(parsed.error) });
+  }
+  const { audioBase64, mimeType, language } = parsed.data;
   const apiKey = process.env.GROQ_API_KEY;
 
-  if (!audioBase64) {
-    return res.status(400).json({ error: "audioBase64 is required" });
-  }
   if (!apiKey) {
     return res.status(503).json({
       error: "Cloud Whisper transcription not configured. Please type your question.",
@@ -109,7 +120,11 @@ router.post("/transcribe", async (req, res) => {
   }
 
   try {
-    if (process.env.ALLOW_INSECURE_TLS === "true" && process.env.NODE_TLS_REJECT_UNAUTHORIZED === undefined) {
+    if (
+      process.env.NODE_ENV !== "production" &&
+      process.env.ALLOW_INSECURE_TLS === "true" &&
+      process.env.NODE_TLS_REJECT_UNAUTHORIZED === undefined
+    ) {
       process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
     }
 
@@ -154,11 +169,11 @@ router.post("/transcribe", async (req, res) => {
 // ── POST /api/ask ───────────────────────────────────────────────────────────
 // HYBRID: Online First -> Automatic Offline Local Fallback
 router.post("/ask", async (req, res) => {
-  const { city, forecast, airQuality, alerts, question, language = "en" } = req.body;
-
-  if (!question || !question.trim()) {
-    return res.status(400).json({ error: "question is required" });
+  const parsed = askBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: formatZodError(parsed.error) });
   }
+  const { city, forecast, airQuality, alerts, question, language } = parsed.data;
 
   // Load weather and location context (from payload or local offline cache)
   const cache = readOfflineCache();
