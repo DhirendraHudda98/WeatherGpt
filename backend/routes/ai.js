@@ -3,78 +3,14 @@ import { askOnlineLLM } from "../utils/onlineLlm.js";
 import { askOllama, checkOllamaStatus } from "../utils/ollama.js";
 import { readOfflineCache } from "../utils/cache.js";
 import { logUserQuery, fetchRecentQueries } from "../utils/supabase.js";
-import { generateAlerts } from "../utils/alerts.js";
+import { logger } from "../utils/logger.js";
+import { resolveMentionedCity, fetchCityContextOnTheFly } from "../utils/cityResolver.js";
 import {
   askBodySchema,
   transcribeBodySchema,
   chatHistoryQuerySchema,
   formatZodError,
 } from "../utils/validators.js";
-
-const NON_CITY_WORDS = new Set([
-  "today", "tomorrow", "tonight", "yesterday", "morning", "evening", "afternoon", "night",
-  "rain", "weather", "forecast", "crops", "crop", "farm", "farming", "field", "fields",
-  "irrigation", "spraying", "spray", "harvest", "harvesting", "wind", "heat", "cold",
-  "humidity", "winter", "summer", "monsoon", "india", "hindi", "english", "tamil", "odia",
-  "this", "next", "week", "month", "months", "days", "hours", "outdoor", "exercise", "air",
-]);
-
-function extractMentionedCity(question) {
-  const match = question.match(/\b(?:in|for|at|of|about)\s+([a-zA-Z]{3,}(?:\s+[a-zA-Z]{3,})?)/i);
-  if (!match) return null;
-  const candidate = match[1].trim();
-  const firstWord = candidate.split(/\s+/)[0].toLowerCase();
-  if (NON_CITY_WORDS.has(firstWord)) return null;
-  // Use first word if second word is a stop/weather word
-  const parts = candidate.split(/\s+/);
-  if (parts.length === 2 && NON_CITY_WORDS.has(parts[1].toLowerCase())) {
-    return parts[0];
-  }
-  return candidate;
-}
-
-async function fetchCityContextOnTheFly(cityName) {
-  try {
-    const controller = new AbortController();
-    const t = setTimeout(() => controller.abort(), 5000);
-    const geoRes = await fetch(
-      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=en&format=json`,
-      { signal: controller.signal }
-    );
-    clearTimeout(t);
-    if (!geoRes.ok) return null;
-    const geoData = await geoRes.json();
-    const place = geoData.results?.[0];
-    if (!place) return null;
-
-    const { latitude, longitude, name, admin1, country } = place;
-    const forecastUrl =
-      `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}` +
-      `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,surface_pressure,uv_index` +
-      `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,uv_index_max,et0_fao_evapotranspiration` +
-      `&forecast_days=7&timezone=auto`;
-    const aqUrl =
-      `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${latitude}&longitude=${longitude}` +
-      `&current=us_aqi,european_aqi,pm2_5,pm10&timezone=auto`;
-
-    const [fRes, aRes] = await Promise.all([fetch(forecastUrl), fetch(aqUrl).catch(() => null)]);
-    if (!fRes.ok) return null;
-    const forecast = await fRes.json();
-    const airQuality = aRes && aRes.ok ? await aRes.json() : null;
-    const alerts = generateAlerts({ current: forecast.current, daily: forecast.daily, airQuality });
-
-    return {
-      cityLabel: `${name}${admin1 ? `, ${admin1}` : ""}${country ? `, ${country}` : ""}`,
-      latitude,
-      longitude,
-      forecast,
-      airQuality,
-      alerts,
-    };
-  } catch {
-    return null;
-  }
-}
 
 const router = Router();
 
@@ -88,14 +24,18 @@ router.get("/ai/status", async (_req, res) => {
 });
 
 // ── GET /api/chat-history ────────────────────────────────────────────────────
-// Returns recent Q&A history from Supabase (gracefully returns [] if offline)
+// Returns recent Q&A history for the caller's anonymous X-Session-Id
 router.get("/chat-history", async (req, res) => {
   const parsed = chatHistoryQuerySchema.safeParse(req.query);
   if (!parsed.success) {
     return res.status(400).json({ error: formatZodError(parsed.error) });
   }
+  const sessionId = req.get("x-session-id")?.trim() || null;
+  if (!sessionId) {
+    return res.json({ count: 0, history: [] });
+  }
   const { limit } = parsed.data;
-  const rows = await fetchRecentQueries(limit);
+  const rows = await fetchRecentQueries(limit, sessionId);
   res.json({
     count: rows.length,
     history: rows,
@@ -176,7 +116,8 @@ router.post("/ask", async (req, res) => {
   const { city, forecast, airQuality, alerts, question, language } = parsed.data;
 
   // Load weather and location context (from payload or local offline cache)
-  const cache = readOfflineCache();
+  const sessionId = req.get("x-session-id")?.trim() || null;
+  const cache = await readOfflineCache();
   let activeForecast = forecast || cache.lastForecast;
   let activeAirQuality = airQuality || cache.lastAirQuality?.data;
   let activeAlerts = alerts;
@@ -185,10 +126,10 @@ router.post("/ask", async (req, res) => {
   let isOfflineWeatherSource = !forecast || !forecast.current || activeForecast?.fetchedAt !== undefined;
   let lastUpdated = activeForecast?.fetchedAt || cache.lastForecast?.fetchedAt || "Unknown";
 
-  // Auto-detect if user asked about a DIFFERENT city (e.g. "in Jalandhar" while Dashboard is Ahmedabad)
-  const mentionedCity = extractMentionedCity(question);
-  if (mentionedCity && !resolvedCityName.toLowerCase().includes(mentionedCity.toLowerCase())) {
-    const liveCityCtx = await fetchCityContextOnTheFly(mentionedCity);
+  // Auto-detect if user asked about a DIFFERENT city with whole-word geocoding verification
+  const mentionedPlace = await resolveMentionedCity(question, resolvedCityName);
+  if (mentionedPlace) {
+    const liveCityCtx = await fetchCityContextOnTheFly(mentionedPlace.name);
     if (liveCityCtx) {
       activeForecast = liveCityCtx.forecast;
       activeAirQuality = liveCityCtx.airQuality;
@@ -196,7 +137,7 @@ router.post("/ask", async (req, res) => {
       resolvedCityName = liveCityCtx.cityLabel;
       isOfflineWeatherSource = false;
       lastUpdated = new Date().toISOString();
-      console.log(`🌍 [AI] Auto-fetched live weather for mentioned city: ${resolvedCityName}`);
+      logger.info({ city: resolvedCityName }, "Auto-fetched live weather for mentioned city");
     }
   }
 
@@ -300,9 +241,10 @@ Please provide your short, practical advice now:`;
   // ── Step 1: Attempt Online Cloud LLM First ───────────────────────────────
   try {
     const onlineResult = await askOnlineLLM({ systemPrompt, userPrompt });
-    console.log(`🌐 [AI] Online cloud inference succeeded (${onlineResult.model})`);
+    logger.info({ model: onlineResult.model }, "Online cloud inference succeeded");
 
     logUserQuery({
+      sessionId,
       cityName: resolvedCityName,
       latitude: activeForecast?.latitude,
       longitude: activeForecast?.longitude,
@@ -321,15 +263,16 @@ Please provide your short, practical advice now:`;
       lastUpdated,
     });
   } catch (onlineError) {
-    console.warn(`⚠️ Online LLM unavailable (${onlineError.message}). Falling back to local offline Ollama...`);
+    logger.warn({ err: onlineError.message }, "Online LLM unavailable; falling back to local Ollama");
   }
 
   // ── Step 2: Automatic Offline Fallback to Local Ollama ────────────────────
   try {
     const offlineResult = await askOllama({ systemPrompt, userPrompt });
-    console.log(`💾 [AI] Offline local inference succeeded (${offlineResult.model})`);
+    logger.info({ model: offlineResult.model }, "Offline local inference succeeded");
 
     logUserQuery({
+      sessionId,
       cityName: resolvedCityName,
       latitude: activeForecast?.latitude,
       longitude: activeForecast?.longitude,

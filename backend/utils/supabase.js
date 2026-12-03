@@ -17,11 +17,20 @@ if (!supabase) {
 /**
  * Log user question and AI answer to Supabase user_queries table
  */
-export async function logUserQuery({ cityName, latitude, longitude, question, aiAnswer, modelUsed }) {
+export async function logUserQuery({
+  sessionId,
+  cityName,
+  latitude,
+  longitude,
+  question,
+  aiAnswer,
+  modelUsed,
+}) {
   if (!supabase) return null;
   try {
     const { data, error } = await supabase.from("user_queries").insert([
       {
+        session_id: sessionId || null,
         city_name: cityName || "Unknown",
         latitude: latitude ? Number(latitude) : null,
         longitude: longitude ? Number(longitude) : null,
@@ -41,14 +50,15 @@ export async function logUserQuery({ cityName, latitude, longitude, question, ai
 }
 
 /**
- * Fetch recent user queries & AI answers from Supabase user_queries table
+ * Fetch recent user queries & AI answers for a specific anonymous sessionId
  */
-export async function fetchRecentQueries(limit = 25) {
-  if (!supabase) return [];
+export async function fetchRecentQueries(limit = 25, sessionId = null) {
+  if (!supabase || !sessionId) return [];
   try {
     const { data, error } = await supabase
       .from("user_queries")
       .select("id, city_name, question, ai_answer, model_used, created_at")
+      .eq("session_id", sessionId)
       .order("created_at", { ascending: false })
       .limit(limit);
 

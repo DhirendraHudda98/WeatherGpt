@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useWeatherContext } from "../context/WeatherContext.jsx";
 import { LANGUAGES, SUGGESTED_QUESTIONS_BY_LANG } from "../i18n/translations.js";
+import { getSessionId } from "../utils/session.js";
 
 export default function Assistant() {
   const {
@@ -67,7 +68,9 @@ export default function Assistant() {
     const hasLocalHistory = messages.length > 1;
     if (hasLocalHistory) return;
 
-    fetch("/api/chat-history?limit=10")
+    fetch("/api/chat-history?limit=10", {
+      headers: { "X-Session-Id": getSessionId() },
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.history?.length > 0) {
@@ -320,7 +323,10 @@ export default function Assistant() {
     try {
       const res = await fetch("/api/ask", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Session-Id": getSessionId(),
+        },
         body: JSON.stringify({
           city,
           forecast: weatherData,

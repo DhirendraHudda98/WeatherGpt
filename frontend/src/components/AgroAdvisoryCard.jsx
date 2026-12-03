@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useWeatherContext } from "../context/WeatherContext.jsx";
 import { CROPS, computeAgroAdvisory } from "../utils/agroRules.js";
+import { getSessionId } from "../utils/session.js";
 import { formatTemp } from "../utils/weatherCodes.js";
 
 export default function AgroAdvisoryCard({ forecast }) {
@@ -22,7 +23,10 @@ export default function AgroAdvisoryCard({ forecast }) {
       const prompt = `Rewrite this deterministic farm advisory for ${activeCropObj.label} in ${city.name} into 2 short friendly sentences without changing any numbers: Spray: ${advisory.sprayWindow.label}. Irrigation: ${advisory.irrigation}. Harvest: ${advisory.harvest}. Crop tip: ${advisory.cropNote}`;
       const res = await fetch("/api/ask", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Session-Id": getSessionId(),
+        },
         body: JSON.stringify({ city, forecast, question: prompt, language }),
       });
       const data = await res.json();

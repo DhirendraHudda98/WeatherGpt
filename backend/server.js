@@ -5,9 +5,14 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import weatherRouter from "./routes/weather.js";
 import aiRouter from "./routes/ai.js";
+import { logger, httpLogger } from "./utils/logger.js";
+import { checkOllamaStatus } from "./utils/ollama.js";
+import { getCacheStatus } from "./utils/cache.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+app.use(httpLogger);
 
 // ── Security Headers & CORS Allow-List ──────────────────────────────────────
 app.use(helmet());
@@ -64,6 +69,7 @@ app.get("/", (_req, res) =>
     status: "WeatherGPT API running",
     mode: "Offline-First AI Weather & Agro Advisory",
     endpoints: [
+      "GET /api/health",
       "GET /api/search-city?city=Delhi",
       "GET /api/reverse-geocode?lat=28.61&lon=77.23",
       "GET /api/weather?lat=28.61&lon=77.23&days=7",
@@ -80,6 +86,20 @@ app.get("/", (_req, res) =>
   })
 );
 
+app.get("/api/health", async (_req, res) => {
+  const [ollama, cache] = await Promise.all([checkOllamaStatus(), getCacheStatus()]);
+  const cacheAgeMs = cache.lastUpdated ? Math.max(0, Date.now() - new Date(cache.lastUpdated).getTime()) : null;
+  res.json({
+    status: "ok",
+    uptime: Math.round(process.uptime()),
+    version: "1.0.0",
+    ollama: ollama.online,
+    groqConfigured: Boolean(process.env.GROQ_API_KEY),
+    supabaseConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY),
+    cacheAgeMs,
+  });
+});
+
 // ── Global error handler ─────────────────────────────────────────────────────
 app.use((err, _req, res, _next) => {
   if (err?.type === "entity.too.large") {
@@ -89,7 +109,7 @@ app.use((err, _req, res, _next) => {
     return res.status(403).json({ error: "CORS origin denied." });
   }
   const isProd = process.env.NODE_ENV === "production";
-  console.error("Server Error:", err);
+  logger.error({ err: err?.message }, "Unhandled server error");
   res.status(err?.status || 500).json({
     error: isProd ? "Internal server error" : err?.message || "Internal server error",
   });
@@ -97,8 +117,7 @@ app.use((err, _req, res, _next) => {
 
 if (process.env.NODE_ENV !== "test") {
   app.listen(PORT, () => {
-    console.log(`WeatherGPT Backend running at http://localhost:${PORT}`);
-    console.log(`Local LLM configured at: ${process.env.OLLAMA_URL || "http://localhost:11434/api/chat"}`);
+    logger.info({ port: PORT }, "WeatherGPT Backend listening");
   });
 }
 

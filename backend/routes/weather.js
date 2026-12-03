@@ -2,6 +2,7 @@ import { Router } from "express";
 import { generateAlerts } from "../utils/alerts.js";
 import {
   readOfflineCache,
+  getCityCache,
   saveCachedForecast,
   saveCachedAirQuality,
   saveCachedHistory,
@@ -10,6 +11,7 @@ import {
 } from "../utils/cache.js";
 import { syncForecastToSupabase } from "../utils/supabase.js";
 import { checkOllamaStatus } from "../utils/ollama.js";
+import { logger } from "../utils/logger.js";
 import {
   coordsQuerySchema,
   weatherQuerySchema,
@@ -45,13 +47,13 @@ router.get("/search-city", async (req, res) => {
     const data = await response.json();
     return res.json(data.results || []);
   } catch (err) {
-    console.warn("Geocoding API fetch failed (likely offline):", err.message);
+    logger.warn({ err: err.message }, "Geocoding API fetch failed (likely offline)");
 
     const qLower = query.toLowerCase();
     const matches = [];
 
     // 1. Check last cached forecast city
-    const cache = readOfflineCache();
+    const cache = await readOfflineCache();
     if (cache.lastForecast?.city && cache.lastForecast.city.toLowerCase().includes(qLower)) {
       matches.push({
         id: 999999,
@@ -234,7 +236,7 @@ router.get("/weather", async (req, res) => {
     const resolvedCity = cityName || req.query.city || "Selected Location";
 
     // Save successful forecast to local offline cache
-    saveCachedForecast({
+    await saveCachedForecast({
       city: resolvedCity,
       latitude: lat,
       longitude: lon,
@@ -267,11 +269,12 @@ router.get("/weather", async (req, res) => {
       longitude: Number(lon),
     });
   } catch (err) {
-    console.warn(`Weather API failed (${err.message}). Attempting offline cache fallback...`);
+    logger.warn({ err: err.message }, "Weather API failed; attempting offline cache fallback");
 
-    const cache = readOfflineCache();
-    if (cache.lastForecast && cache.lastForecast.current) {
-      const cached = cache.lastForecast;
+    const cityEntry = await getCityCache(lat, lon);
+    const cache = await readOfflineCache();
+    const cached = cityEntry?.forecast?.current ? cityEntry.forecast : cache.lastForecast;
+    if (cached && cached.current) {
       const alerts = generateAlerts({
         current: cached.current,
         daily: cached.daily,
@@ -330,7 +333,7 @@ router.get("/air-quality", async (req, res) => {
     const data = await aqRes.json();
     const resolvedCity = cityName || req.query.city || "Selected Location";
 
-    saveCachedAirQuality({
+    await saveCachedAirQuality({
       city: resolvedCity,
       latitude: lat,
       longitude: lon,
@@ -344,14 +347,16 @@ router.get("/air-quality", async (req, res) => {
       last_updated: new Date().toISOString(),
     });
   } catch (err) {
-    console.warn(`Air quality API failed (${err.message}). Checking offline cache...`);
-    const cache = readOfflineCache();
-    if (cache.lastAirQuality && cache.lastAirQuality.data) {
+    logger.warn({ err: err.message }, "Air quality API failed; checking offline cache");
+    const cityEntry = await getCityCache(lat, lon);
+    const cache = await readOfflineCache();
+    const cachedAq = cityEntry?.airQuality?.data ? cityEntry.airQuality : cache.lastAirQuality;
+    if (cachedAq && cachedAq.data) {
       return res.json({
-        airQuality: cache.lastAirQuality.data,
+        airQuality: cachedAq.data,
         data_source: "offline-cache",
         offline: true,
-        last_updated: cache.lastAirQuality.fetchedAt,
+        last_updated: cachedAq.fetchedAt,
         badge: "Offline Mode — using last cached air quality",
       });
     }
@@ -365,7 +370,7 @@ router.get("/air-quality", async (req, res) => {
 
 // ── GET /api/cache-status ───────────────────────────────────────────────────
 router.get("/cache-status", async (_req, res) => {
-  const cacheStatus = getCacheStatus();
+  const cacheStatus = await getCacheStatus();
   const ollamaStatus = await checkOllamaStatus();
 
   return res.json({
@@ -502,7 +507,7 @@ router.get("/history", async (req, res) => {
       monthly,
     };
 
-    saveCachedHistory({
+    await saveCachedHistory({
       city: resolvedCity,
       latitude: lat,
       longitude: lon,
@@ -519,14 +524,16 @@ router.get("/history", async (req, res) => {
       ...historyPayload,
     });
   } catch (err) {
-    console.warn(`Archive API failed (${err.message}). Checking offline history cache...`);
-    const cache = readOfflineCache();
-    if (cache.lastHistory && cache.lastHistory.monthly) {
+    logger.warn({ err: err.message }, "Archive API failed; checking offline history cache");
+    const cityEntry = await getCityCache(lat, lon);
+    const cache = await readOfflineCache();
+    const cachedHist = cityEntry?.history?.monthly ? cityEntry.history : cache.lastHistory;
+    if (cachedHist && cachedHist.monthly) {
       return res.json({
-        ...cache.lastHistory,
+        ...cachedHist,
         data_source: "offline-cache",
         offline: true,
-        last_updated: cache.lastHistory.fetchedAt,
+        last_updated: cachedHist.fetchedAt,
         badge: "Offline Mode — using last cached 6-month history",
       });
     }
@@ -670,7 +677,7 @@ router.get("/india-alerts", async (_req, res) => {
       regions,
     };
 
-    saveCachedIndiaAlerts(payload);
+    await saveCachedIndiaAlerts(payload);
 
     return res.json({
       ...payload,
@@ -679,8 +686,8 @@ router.get("/india-alerts", async (_req, res) => {
       last_updated: new Date().toISOString(),
     });
   } catch (err) {
-    console.warn(`India alerts batch failed (${err.message}). Checking offline cache...`);
-    const cache = readOfflineCache();
+    logger.warn({ err: err.message }, "India alerts batch failed; checking offline cache");
+    const cache = await readOfflineCache();
     if (cache.lastIndiaAlerts && cache.lastIndiaAlerts.regions) {
       return res.json({
         ...cache.lastIndiaAlerts,

@@ -11,6 +11,7 @@ create extension if not exists "pgcrypto";
 -- Stores user questions asked to AI, responses, city and model used
 create table if not exists user_queries (
   id          uuid primary key default gen_random_uuid(),
+  session_id  text,
   city_name   text,
   latitude    numeric(10, 6),
   longitude   numeric(10, 6),
@@ -20,9 +21,11 @@ create table if not exists user_queries (
   created_at  timestamptz not null default now()
 );
 
--- Index for chronological queries
+-- Indexes for chronological and per-session queries
 create index if not exists idx_user_queries_created_at
   on user_queries (created_at desc);
+create index if not exists idx_user_queries_session_id
+  on user_queries (session_id, created_at desc);
 
 -- 3. Table: cached_forecasts
 -- Stores cached forecasts and metadata for offline synchronization

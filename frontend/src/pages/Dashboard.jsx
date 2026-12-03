@@ -9,6 +9,7 @@ import AgroPestWidget from "../components/AgroPestWidget.jsx";
 import { CardSkeleton } from "../components/Skeleton.jsx";
 import { BentoGrid } from "../components/ui/MagicPrimitives.jsx";
 import { formatRelativeTime } from "../utils/weatherCodes.js";
+import { getSessionId } from "../utils/session.js";
 
 const HourlyStrip = lazy(() => import("../components/HourlyStrip.jsx"));
 const WeeklyForecastList = lazy(() => import("../components/WeeklyForecastList.jsx"));
@@ -94,7 +95,10 @@ export default function Dashboard() {
     try {
       const res = await fetch("/api/ask", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Session-Id": getSessionId(),
+        },
         body: JSON.stringify({
           city,
           forecast: weatherData,
