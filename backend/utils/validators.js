@@ -59,6 +59,8 @@ export const askBodySchema = z.object({
     .min(1, "question is required")
     .max(500, "question must be at most 500 characters"),
   language: languageSchema.default("en"),
+  crop: z.string().max(40).optional(),
+  stream: z.boolean().optional(),
   city: z.any().optional(),
   forecast: z.any().optional(),
   airQuality: z.any().optional(),

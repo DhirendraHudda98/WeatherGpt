@@ -114,7 +114,7 @@ router.post("/ask", async (req, res) => {
   if (!parsed.success) {
     return res.status(400).json({ error: formatZodError(parsed.error) });
   }
-  const { city, forecast, airQuality, alerts, question, language } = parsed.data;
+  const { city, forecast, airQuality, alerts, question, language, crop, stream } = parsed.data;
 
   // Load weather and location context (from payload or local offline cache)
   const sessionId = req.get("x-session-id")?.trim() || null;
@@ -213,6 +213,7 @@ Rules:
 5. If rain, high wind, or high heat is detected, always include practical farming/safety guidance (e.g. spray timing, fertilizer runoff risk, drainage, irrigation, outdoor labor precautions).`;
 
   const userPrompt = `Location: ${resolvedCityName}
+Target Crop: ${crop || "General"}
 Data Source: ${isOfflineWeatherSource ? "Offline Cache (Saved: " + lastUpdated + ")" : "Live Open-Meteo API"}
 
 Current Conditions:
@@ -263,7 +264,7 @@ Please provide your short, practical advice now:`;
       modelUsed: onlineResult.model,
     });
 
-    return res.json({
+    const payload = {
       answer: onlineResult.answer,
       model: onlineResult.model,
       offline: false,
@@ -271,7 +272,18 @@ Please provide your short, practical advice now:`;
       city: resolvedCityName,
       dataSource: isOfflineWeatherSource ? "offline-cache" : "live",
       lastUpdated,
-    });
+    };
+
+    if (stream) {
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.write(`data: ${JSON.stringify({ chunk: payload.answer })}\n\n`);
+      res.write(`data: ${JSON.stringify({ done: true, ...payload })}\n\n`);
+      return res.end();
+    }
+
+    return res.json(payload);
   } catch (onlineError) {
     logger.warn({ err: onlineError.message }, "Online LLM unavailable; falling back to local Ollama");
   }
@@ -291,7 +303,7 @@ Please provide your short, practical advice now:`;
       modelUsed: offlineResult.model,
     });
 
-    return res.json({
+    const payload = {
       answer: offlineResult.answer,
       model: `${offlineResult.model} (Offline Local)`,
       offline: true,
@@ -299,7 +311,18 @@ Please provide your short, practical advice now:`;
       city: resolvedCityName,
       dataSource: isOfflineWeatherSource ? "offline-cache" : "live",
       lastUpdated,
-    });
+    };
+
+    if (stream) {
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.write(`data: ${JSON.stringify({ chunk: payload.answer })}\n\n`);
+      res.write(`data: ${JSON.stringify({ done: true, ...payload })}\n\n`);
+      return res.end();
+    }
+
+    return res.json(payload);
   } catch (offlineError) {
     console.error("❌ Both online and offline LLMs failed:", offlineError.message);
     return res.status(503).json({

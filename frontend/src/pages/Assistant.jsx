@@ -14,6 +14,7 @@ export default function Assistant() {
     language,
     setLanguage,
     langMeta,
+    selectedCrop,
     t,
   } = useWeatherContext();
 
@@ -334,6 +335,7 @@ export default function Assistant() {
           alerts,
           question: q,
           language, // Pass language choice to backend
+          crop: selectedCrop,
         }),
       });
 

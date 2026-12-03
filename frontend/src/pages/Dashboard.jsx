@@ -38,6 +38,7 @@ export default function Dashboard() {
     retryWeather,
     language,
     langMeta,
+    selectedCrop,
     t,
   } = useWeatherContext();
 
@@ -107,6 +108,7 @@ export default function Dashboard() {
           alerts,
           question: quickQuestion.trim(),
           language,
+          crop: selectedCrop,
         }),
       });
       const data = await res.json();
