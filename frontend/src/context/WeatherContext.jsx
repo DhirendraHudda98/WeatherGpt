@@ -124,14 +124,14 @@ export function WeatherProvider({ children }) {
       if (res.ok) {
         const data = await res.json();
         setCacheStatus(data);
-        if (data.lastUpdated && !lastUpdated) {
-          setLastUpdated(data.lastUpdated);
+        if (data.lastUpdated) {
+          setLastUpdated((prev) => prev || data.lastUpdated);
         }
       }
     } catch (e) {
       console.warn("Could not check cache status:", e.message);
     }
-  }, [lastUpdated]);
+  }, []);
 
   // Fetch full weather forecast
   const fetchWeather = useCallback(
