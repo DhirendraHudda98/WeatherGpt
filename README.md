@@ -146,12 +146,6 @@ GitHub Actions CI (`.github/workflows/ci.yml`) runs on every push and pull reque
 ### Dashboard (Dark Theme)
 ![Dashboard – Dark Theme](docs/screenshots/dashboard.png)
 
-- `[INSERT SCREENSHOT: Dashboard page – light theme]`
-- `[INSERT SCREENSHOT: Air Quality page with live WeatherMap]`
-- `[INSERT SCREENSHOT: Alerts page – Disasters & Flood tab]`
-- `[INSERT SCREENSHOT: 6-Month History & 24-Hour Spray Planner]`
-- `[INSERT SCREENSHOT: AI Assistant page]`
-
 ---
 
 ## Data Sources, Attribution & Disclaimers
