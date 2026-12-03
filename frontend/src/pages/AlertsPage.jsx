@@ -88,12 +88,13 @@ export function formatCacheAge(isoString) {
 }
 
 export default function AlertsPage() {
-  const { alerts, city, selectCity, isOffline, lastUpdated, disasterNearby, disasterEvents, t } = useWeatherContext();
+  const { alerts, city, selectCity, isOffline, lastUpdated } = useWeatherContext();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Synced with URL query params
-  const activeTab = searchParams.get("tab") === "city" ? "city" : "india";
+  // Synced with URL query params (default to selected city's alerts)
+  const tabParam = searchParams.get("tab");
+  const activeTab = tabParam === "india" ? "india" : tabParam === "disasters" ? "disasters" : "city";
   const regionFilter = searchParams.get("region") || "All";
   const severityFilter = searchParams.get("severity") || "All";
   const searchQuery = searchParams.get("q") || "";
@@ -124,6 +125,9 @@ export default function AlertsPage() {
   const [selectedHub, setSelectedHub] = useState(null);
   const [safeExpanded, setSafeExpanded] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [indiaSort, setIndiaSort] = useState("severity");
+  const [thresholdsOpen, setThresholdsOpen] = useState(false);
 
   const [notifStatus, setNotifStatus] = useState(
     typeof Notification !== "undefined" ? Notification.permission : "unsupported"
@@ -157,6 +161,12 @@ export default function AlertsPage() {
     return loadIndiaAlerts();
   }, [loadIndiaAlerts]);
 
+  useEffect(() => {
+    if (!autoRefresh) return undefined;
+    const id = setInterval(loadIndiaAlerts, 5 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [autoRefresh, loadIndiaAlerts]);
+
   // Close modal with Escape key
   useEffect(() => {
     const onKey = (e) => {
@@ -165,32 +175,6 @@ export default function AlertsPage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-
-  // Fire in-session browser notification once per new severe earthquake or tsunami screening near city
-  useEffect(() => {
-    if (notifStatus !== "granted" || typeof Notification === "undefined") return;
-    const critical = (disasterNearby || []).filter(
-      (d) => (d.type === "earthquake" && d.severity === "severe") || d.type === "tsunami"
-    );
-    if (critical.length === 0) return;
-    try {
-      const seen = JSON.parse(localStorage.getItem("weathergpt_notified_disasters") || "[]");
-      const seenSet = new Set(Array.isArray(seen) ? seen : []);
-      let updated = false;
-      for (const ev of critical) {
-        if (!seenSet.has(ev.id)) {
-          new Notification(`WeatherGPT Disaster Screening — ${city.name}`, {
-            body: `${ev.title} (${ev.distanceKm} km away). Automated awareness only; check IMD/INCOIS.`,
-          });
-          seenSet.add(ev.id);
-          updated = true;
-        }
-      }
-      if (updated) {
-        localStorage.setItem("weathergpt_notified_disasters", JSON.stringify([...seenSet].slice(-50)));
-      }
-    } catch {}
-  }, [disasterNearby, notifStatus, city.name]);
 
   const enableAlertsNotification = async () => {
     if (typeof Notification === "undefined") {
@@ -297,10 +281,12 @@ export default function AlertsPage() {
         return matchesRegion && matchesSeverity && matchesSearch && matchesOnlyAlerts;
       })
       .sort((a, b) => {
+        if (indiaSort === "name") return a.name.localeCompare(b.name);
+        if (indiaSort === "state") return a.state.localeCompare(b.state) || a.name.localeCompare(b.name);
         const diff = (SEVERITY_RANK[a.topSeverity] ?? 9) - (SEVERITY_RANK[b.topSeverity] ?? 9);
         return diff !== 0 ? diff : a.name.localeCompare(b.name);
       });
-  }, [indiaData, regionFilter, severityFilter, searchQuery, onlyAlerts]);
+  }, [indiaData, regionFilter, severityFilter, searchQuery, onlyAlerts, indiaSort]);
 
   const alertRegions = useMemo(
     () => filteredRegions.filter((r) => r.topSeverity !== "low" && r.topSeverity !== "green"),
@@ -328,13 +314,10 @@ export default function AlertsPage() {
         <div>
           <h1 className="text-2xl sm:text-3xl font-black text-white flex items-center gap-2">
             <span aria-hidden="true">⚠️</span>
-            <span className="aurora-text">Weather &amp; Disaster Alerts</span>
+            <span className="aurora-text">Whole-India &amp; City Weather Alerts</span>
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1">
-            Pan-India hazard monitor across 18 agro-climatic hubs + {city.name}.{" "}
-            <span className="text-amber-200/90 font-medium">
-              Automated Open-Meteo, USGS &amp; GDACS awareness only — not an official IMD/INCOIS warning.
-            </span>
+            Pan-India hazard monitor across 18 agro-climatic hubs + {city.name} real-time alerts.
           </p>
         </div>
 
@@ -345,6 +328,16 @@ export default function AlertsPage() {
           >
             🕒 {isOffline || indiaData?.offline ? `Cached · ${ageInfo.relative}` : ageInfo.relative}
           </span>
+
+          <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10">
+            <input
+              type="checkbox"
+              checked={autoRefresh}
+              onChange={(e) => setAutoRefresh(e.target.checked)}
+              className="accent-amber-500 rounded"
+            />
+            <span>Auto (5m)</span>
+          </label>
 
           <button
             type="button"
@@ -382,19 +375,19 @@ export default function AlertsPage() {
           <button
             role="tab"
             aria-selected={activeTab === "india"}
-            onClick={() => updateParam("tab", "india", "india")}
+            onClick={() => updateParam("tab", "india", "city")}
             className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all focus-visible:ring-2 focus-visible:ring-amber-400 focus:outline-none ${
               activeTab === "india"
                 ? "bg-amber-500 text-slate-950 shadow-md"
                 : "text-slate-300 hover:text-white"
             }`}
           >
-            🇮🇳 Whole India Monitor ({regionAlertCounts.All} alerts)
+            🇮🇳 Whole India Monitor ({regionAlertCounts.All} {regionAlertCounts.All === 1 ? "alert" : "alerts"})
           </button>
           <button
             role="tab"
             aria-selected={activeTab === "city"}
-            onClick={() => updateParam("tab", "city", "india")}
+            onClick={() => updateParam("tab", "city", "city")}
             className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all focus-visible:ring-2 focus-visible:ring-amber-400 focus:outline-none ${
               activeTab === "city"
                 ? "bg-amber-500 text-slate-950 shadow-md"
@@ -406,14 +399,14 @@ export default function AlertsPage() {
           <button
             role="tab"
             aria-selected={activeTab === "disasters"}
-            onClick={() => updateParam("tab", "disasters", "india")}
+            onClick={() => updateParam("tab", "disasters", "city")}
             className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all focus-visible:ring-2 focus-visible:ring-amber-400 focus:outline-none ${
               activeTab === "disasters"
                 ? "bg-amber-500 text-slate-950 shadow-md"
                 : "text-slate-300 hover:text-white"
             }`}
           >
-            🌍 {t("tabDisasters")} ({(disasterNearby || []).length})
+            🌍 Disasters &amp; Flood
           </button>
         </div>
 
@@ -502,7 +495,34 @@ export default function AlertsPage() {
                 />
                 <span>Show only alerts</span>
               </label>
+
+              <select
+                aria-label="Sort hubs"
+                value={indiaSort}
+                onChange={(e) => setIndiaSort(e.target.value)}
+                className="bg-slate-900 text-slate-100 border border-white/15 rounded-xl px-3 py-2 text-xs font-bold"
+              >
+                <option value="severity">Sort: Severity</option>
+                <option value="name">Sort: City (A–Z)</option>
+                <option value="state">Sort: State (A–Z)</option>
+              </select>
             </div>
+
+            {alertRegions.length > 0 && (
+              <div className="flex items-center gap-2 flex-wrap pt-1 text-xs">
+                <span className="text-amber-300 font-bold">Top Risk Hubs:</span>
+                {alertRegions.slice(0, 3).map((hub) => (
+                  <button
+                    key={`top-${hub.name}`}
+                    type="button"
+                    onClick={() => setSelectedHub(hub)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-100 hover:bg-amber-500/25 font-semibold"
+                  >
+                    {hub.name} ({(SEVERITY_STYLES[hub.topSeverity] || SEVERITY_STYLES.moderate).label})
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Filter by Indian region">
@@ -569,7 +589,6 @@ export default function AlertsPage() {
             <Suspense fallback={<CardSkeleton />}>
               <IndiaAlertMap
                 regions={filteredRegions}
-                disasterEvents={disasterEvents}
                 onSelectHub={(hub) => setSelectedHub(hub)}
               />
             </Suspense>
@@ -771,7 +790,9 @@ export default function AlertsPage() {
             ) : (
               <div className="glass-card p-8 text-center text-slate-300">
                 <span className="text-3xl" aria-hidden="true">✅</span>
-                <p className="text-base font-bold text-white mt-2">No Active Weather Warnings for {city.name}</p>
+                <p className="text-base font-bold text-white mt-2">
+                  No active weather alerts for {city.name}. Last checked {ageInfo.relative}.
+                </p>
                 <p className="text-xs sm:text-sm text-slate-300 mt-1">
                   Atmospheric conditions are within normal thresholds.
                 </p>
@@ -781,24 +802,32 @@ export default function AlertsPage() {
         </div>
       )}
 
-      {/* ── TAB 3: EARTHQUAKE & DISASTERS ───────────────────────────────────── */}
       {activeTab === "disasters" && (
         <Suspense fallback={<CardSkeleton />}>
           <DisasterPanel city={city} />
         </Suspense>
       )}
 
-      {/* Rule Threshold Reference & Source Footer */}
-      <div className="glass-card p-6 space-y-3">
+      {/* Rule Threshold Reference & Source Footer (Collapsible) */}
+      <div className="glass-card p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
-          <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setThresholdsOpen((v) => !v)}
+            aria-expanded={thresholdsOpen}
+            className="text-sm sm:text-base font-bold text-white flex items-center gap-2 hover:text-amber-300 transition-colors"
+          >
             <span aria-hidden="true">📋</span>
             <span>Alert Severity &amp; Advisory Thresholds</span>
-          </h3>
+            <span className="text-xs text-amber-300 font-semibold">
+              {thresholdsOpen ? "▲ Hide" : "▼ Show"}
+            </span>
+          </button>
           <span className="text-xs text-slate-300">
-            Sources: Open-Meteo, USGS &amp; GDACS (automated screening — not an official IMD/INCOIS warning)
+            Sources: Open-Meteo, USGS, NDMA SACHET &amp; Open-Meteo Flood
           </span>
         </div>
+        {thresholdsOpen && (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs text-slate-200 border-collapse">
             <thead>
@@ -847,26 +876,27 @@ export default function AlertsPage() {
                 <td className="py-2.5 pl-4 text-slate-300">High chemical spray drift risk; secure structures and tall crops.</td>
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 font-semibold text-white">Earthquake (USGS)</td>
-                <td className="py-2.5 px-4 text-rose-300">M&ge;7 Red · M&ge;6 Orange · M&ge;5 Yellow (&le;48h)</td>
-                <td className="py-2.5 px-4"><span className="text-red-300 font-bold">🌋 Severe / High / Mod</span></td>
-                <td className="py-2.5 pl-4 text-slate-300">Drop, Cover, Hold On; check bunds, canals, gas leaks, grain stores.</td>
+                <td className="py-2.5 pr-4 font-semibold text-white">Earthquake / Tsunami (USGS)</td>
+                <td className="py-2.5 px-4 text-rose-300">M&ge;6.5 (&lt;300km) / Tsunami flag</td>
+                <td className="py-2.5 px-4"><span className="text-red-300 font-bold">🚨 Severe / High</span></td>
+                <td className="py-2.5 pl-4 text-slate-300">Drop, Cover, Hold On; follow NDMA &amp; INCOIS warnings.</td>
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 font-semibold text-white">Tsunami Watch (screening)</td>
-                <td className="py-2.5 px-4 text-sky-300">M&ge;6.5, depth &le;100 km (Andaman/Makran) or tsunami=1</td>
-                <td className="py-2.5 px-4"><span className="text-orange-300 font-bold">🌊 Screening (High/Severe)</span></td>
-                <td className="py-2.5 pl-4 text-slate-300">Automated screening only; verify with INCOIS &amp; move inland on strong coastal shaking.</td>
+                <td className="py-2.5 pr-4 font-semibold text-white">Official Multi-Hazard (NDMA SACHET)</td>
+                <td className="py-2.5 px-4 text-amber-300">CAP Red / Orange / Yellow</td>
+                <td className="py-2.5 px-4"><span className="text-orange-300 font-bold">🇮🇳 Official Feed</span></td>
+                <td className="py-2.5 pl-4 text-slate-300">Follow district administration &amp; IMD directives (Dial 112).</td>
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 font-semibold text-white">Cyclone / Flood / Wildfire (GDACS)</td>
-                <td className="py-2.5 px-4 text-amber-300">GDACS Red / Orange alert levels</td>
-                <td className="py-2.5 px-4"><span className="text-red-300 font-bold">🌀 Red / Orange</span></td>
-                <td className="py-2.5 pl-4 text-slate-300">Follow IMD &amp; NDMA advisories; secure livestock, seed, and equipment.</td>
+                <td className="py-2.5 pr-4 font-semibold text-white">River Discharge / Flood (Open-Meteo)</td>
+                <td className="py-2.5 px-4 text-sky-300">&ge; 500 m&sup3;/s (Mod) · &ge; 2000 m&sup3;/s (High)</td>
+                <td className="py-2.5 px-4"><span className="text-sky-300 font-bold">🌊 Moderate / High</span></td>
+                <td className="py-2.5 pl-4 text-slate-300">Move livestock, seeds &amp; pumps to higher ground.</td>
               </tr>
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {/* ── LOCATION & FULL ALERT DESCRIPTION MODAL ─────────────────────────── */}
@@ -980,6 +1010,23 @@ export default function AlertsPage() {
               </div>
 
               <div className="flex gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectCity({
+                      name: selectedHub.name,
+                      latitude: selectedHub.latitude,
+                      longitude: selectedHub.longitude,
+                      admin1: selectedHub.state,
+                      country: "India",
+                    });
+                    setSelectedHub(null);
+                    updateParam("tab", "city", "city");
+                  }}
+                  className="btn-secondary text-xs font-bold text-amber-300"
+                >
+                  📍 View City Alerts
+                </button>
                 <button
                   type="button"
                   onClick={() => handleInspectCity(selectedHub, "/assistant")}

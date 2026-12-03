@@ -1,27 +1,8 @@
 import { Router } from "express";
-import { z } from "zod";
-import {
-  getDisasterSnapshot,
-  filterNearbyAlerts,
-  summarizeDisasters,
-} from "../utils/disasters.js";
+import { DISASTER_DISCLAIMER, getDisasterSnapshot } from "../utils/disasters.js";
 import { readOfflineCache, saveCachedDisasters } from "../utils/cache.js";
-import { formatZodError } from "../utils/validators.js";
+import { coordsQuerySchema, formatZodError } from "../utils/validators.js";
 import { logger } from "../utils/logger.js";
-
-const optionalCoordsSchema = z
-  .object({
-    lat: z.coerce.number().finite().min(-90, "lat must be between -90 and 90").max(90, "lat must be between -90 and 90").optional(),
-    lon: z.coerce.number().finite().min(-180, "lon must be between -180 and 180").max(180, "lon must be between -180 and 180").optional(),
-    refresh: z.string().optional(),
-  })
-  .refine(
-    (d) => (d.lat === undefined && d.lon === undefined) || (d.lat !== undefined && d.lon !== undefined),
-    "Both lat and lon must be provided together"
-  );
-
-const DISCLAIMER =
-  "Automated awareness screening from USGS & GDACS feeds — NOT an official warning. Follow IMD (mausam.imd.gov.in), INCOIS (incois.gov.in), and NDMA (ndma.gov.in).";
 
 export function createDisastersRouter({
   getSnapshotFn = getDisasterSnapshot,
@@ -31,52 +12,55 @@ export function createDisastersRouter({
   const router = Router();
 
   router.get("/disasters", async (req, res) => {
-    const parsed = optionalCoordsSchema.safeParse(req.query);
+    const parsed = coordsQuerySchema.safeParse(req.query);
     if (!parsed.success) {
       return res.status(400).json({ error: formatZodError(parsed.error) });
     }
-
-    const { lat, lon, refresh } = parsed.data;
-    const hasCoords = lat !== undefined && lon !== undefined;
-    const bypassCache = refresh === "1" || refresh === "true";
+    const { lat, lon } = parsed.data;
+    const radiusKm = req.query.radiusKm ? Number(req.query.radiusKm) : undefined;
+    const state = typeof req.query.state === "string" ? req.query.state : "";
+    const city = typeof req.query.city === "string" ? req.query.city : "";
 
     try {
-      const snapshot = await getSnapshotFn({ bypassCache });
-      await saveCacheFn(snapshot);
+      const snapshot = await getSnapshotFn(lat, lon, { radiusKm, state, city });
+      const anyLiveOk =
+        snapshot.sources?.usgs?.ok ||
+        snapshot.sources?.ndma?.ok ||
+        snapshot.sources?.flood?.ok;
 
-      const nearby = hasCoords ? filterNearbyAlerts(snapshot.events, lat, lon) : [];
+      if (!anyLiveOk) {
+        throw new Error("All disaster feeds unreachable");
+      }
+
+      await saveCacheFn(snapshot);
       return res.json({
-        events: snapshot.events,
-        summary: snapshot.summary,
-        nearby,
-        sources: snapshot.sources,
+        ...snapshot,
         offline: false,
-        data_source: "usgs-gdacs",
-        last_updated: snapshot.fetchedAt,
-        disclaimer: DISCLAIMER,
+        last_updated: new Date().toISOString(),
       });
     } catch (err) {
       logger.warn({ err: err.message }, "Disaster feeds failed; checking offline cache");
       const cache = await readCacheFn();
       const cached = cache?.lastDisasters;
-      if (cached && Array.isArray(cached.events)) {
-        const nearby = hasCoords ? filterNearbyAlerts(cached.events, lat, lon) : [];
+      if (cached) {
         return res.json({
-          events: cached.events,
-          summary: cached.summary || summarizeDisasters(cached.events),
-          nearby,
-          sources: cached.sources || { usgs: { ok: false }, gdacs: { ok: false } },
+          ...cached,
+          disclaimer: cached.disclaimer || DISASTER_DISCLAIMER,
           offline: true,
-          data_source: "offline-cache",
-          last_updated: cached.fetchedAt,
-          disclaimer: DISCLAIMER,
+          last_updated: cached.fetchedAt || null,
         });
       }
 
-      return res.status(503).json({
-        error: "Disaster feeds unavailable offline and no cached disaster snapshot exists. Connect to the internet once to download USGS/GDACS alerts.",
+      return res.json({
+        nearby: [],
+        worldwide: [],
+        indiaAlerts: [],
+        flood: { available: false, summary: "Offline and no cached flood data.", daily: [] },
+        summary: { nearbyCount: 0, worldwideQuakes: 0, indiaOfficialCount: 0, tsunamiFlags: 0 },
+        sources: { usgs: { ok: false }, ndma: { ok: false }, flood: { ok: false } },
+        disclaimer: DISASTER_DISCLAIMER,
         offline: true,
-        disclaimer: DISCLAIMER,
+        last_updated: null,
       });
     }
   });

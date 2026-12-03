@@ -139,10 +139,10 @@ export default function Forecast() {
 
                     <div className="flex items-baseline gap-1 my-2">
                       <span className="text-xl font-black text-white">
-                        {Math.round(daily.temperature_2m_max[idx])}°
+                        {daily.temperature_2m_max?.[idx] != null ? `${Math.round(daily.temperature_2m_max[idx])}°` : "—"}
                       </span>
                       <span className="text-xs text-slate-400">
-                        / {Math.round(daily.temperature_2m_min[idx])}°
+                        / {daily.temperature_2m_min?.[idx] != null ? `${Math.round(daily.temperature_2m_min[idx])}°` : "—"}
                       </span>
                     </div>
 
@@ -154,7 +154,7 @@ export default function Forecast() {
                       <div className="flex justify-between">
                         <span>Rain:</span>
                         <span className="text-sky-300 font-semibold">
-                          {daily.precipitation_sum[idx] ?? 0} mm
+                          {daily.precipitation_sum?.[idx] ?? 0} mm
                         </span>
                       </div>
                       <div className="flex justify-between">
@@ -166,7 +166,7 @@ export default function Forecast() {
                       <div className="flex justify-between">
                         <span>Wind:</span>
                         <span className="text-slate-200">
-                          {Math.round(daily.wind_speed_10m_max[idx])} km/h
+                          {daily.wind_speed_10m_max?.[idx] != null ? `${Math.round(daily.wind_speed_10m_max[idx])} km/h` : "—"}
                         </span>
                       </div>
                       <div className="flex justify-between">
@@ -208,7 +208,7 @@ export default function Forecast() {
               <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
                 <span className="text-xs text-slate-400">Temperature Span</span>
                 <p className="text-lg font-bold text-white mt-1">
-                  {minT}°C <span className="text-slate-400 font-normal">to</span> {maxT}°C
+                  {minT ?? "—"}°C <span className="text-slate-400 font-normal">to</span> {maxT ?? "—"}°C
                 </p>
               </div>
               <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
@@ -264,12 +264,12 @@ export default function Forecast() {
               {hourlySlice.map((timeStr, i) => {
                 const idx = hourlyStart + i;
                 const timeLabel = timeStr.slice(11, 16);
-                const t = hourly.temperature_2m[idx];
-                const hum = hourly.relative_humidity_2m[idx];
-                const r = hourly.precipitation[idx] ?? 0;
-                const rProb = hourly.precipitation_probability ? hourly.precipitation_probability[idx] : 0;
-                const w = hourly.wind_speed_10m[idx];
-                const code = hourly.weather_code ? hourly.weather_code[idx] : 0;
+                const t = hourly?.temperature_2m?.[idx];
+                const hum = hourly?.relative_humidity_2m?.[idx];
+                const r = hourly?.precipitation?.[idx] ?? 0;
+                const rProb = hourly?.precipitation_probability?.[idx] ?? 0;
+                const w = hourly?.wind_speed_10m?.[idx];
+                const code = hourly?.weather_code?.[idx] ?? 0;
                 const hInfo = getWeatherInfo(code);
 
                 return (
@@ -279,11 +279,13 @@ export default function Forecast() {
                   >
                     <span className="text-xs font-semibold text-slate-400">{timeLabel}</span>
                     <span className="text-xl my-1">{hInfo.emoji}</span>
-                    <span className="text-sm font-bold text-white">{Math.round(t)}°C</span>
+                    <span className="text-sm font-bold text-white">
+                      {t != null ? `${Math.round(t)}°C` : "—"}
+                    </span>
                     <div className="text-[10px] text-slate-400 space-y-0.5 mt-2 border-t border-slate-800 pt-1.5">
                       <p className="text-sky-300">{r > 0 ? `${r}mm` : `${rProb}%`}</p>
-                      <p>{hum}% hum</p>
-                      <p>{Math.round(w)} km/h</p>
+                      <p>{hum != null ? `${hum}% hum` : "— hum"}</p>
+                      <p>{w != null ? `${Math.round(w)} km/h` : "— km/h"}</p>
                     </div>
                   </div>
                 );

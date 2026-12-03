@@ -1,9 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import request from "supertest";
 import { generateAlerts } from "../utils/alerts.js";
 
 process.env.NODE_ENV = "test";
+const tmpCacheFile = path.join(os.tmpdir(), `weathergpt-test-cache-${process.pid}.json`);
+process.env.CACHE_FILE_PATH = tmpCacheFile;
+test.after(() => {
+  try {
+    if (fs.existsSync(tmpCacheFile)) fs.unlinkSync(tmpCacheFile);
+  } catch {}
+});
 const { default: app } = await import("../server.js");
 
 test("generateAlerts covers every meteorological & AQI threshold boundary", () => {

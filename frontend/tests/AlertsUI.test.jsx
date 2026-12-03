@@ -1,0 +1,89 @@
+import React from "react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import AlertCard from "../src/components/AlertCard.jsx";
+import DisasterPanel from "../src/components/DisasterPanel.jsx";
+
+vi.mock("../src/context/WeatherContext.jsx", () => ({
+  useWeatherContext: () => ({
+    language: "en",
+    t: (k) => (k === "listenBtn" ? "Listen" : k),
+  }),
+}));
+
+describe("AlertCard & DisasterPanel UI", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renders AlertCard with severity badge, message, action, and Listen button", () => {
+    render(
+      <AlertCard
+        alert={{
+          title: "Heavy Rainfall",
+          severity: "high",
+          message: "35 mm expected today.",
+          action: "Delay foliar spraying.",
+        }}
+      />
+    );
+    expect(screen.getByText("Heavy Rainfall")).toBeInTheDocument();
+    expect(screen.getByText("high")).toBeInTheDocument();
+    expect(screen.getByText("Delay foliar spraying.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /listen/i })).toBeInTheDocument();
+  });
+
+  it("renders DisasterPanel with Dial 112, flood card, Local tab, Affects your area badge, and +more districts", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        nearby: [
+          {
+            id: "ndma-1",
+            source: "NDMA SACHET",
+            type: "india-official",
+            hazardType: "rain",
+            severity: "high",
+            title: "Thunderstorm Warning",
+            districts: ["Kapurthala", "Jalandhar", "Ludhiana", "Amritsar"],
+            distanceKm: 25,
+            affectsUserArea: true,
+            time: new Date().toISOString(),
+            url: "https://sachet.ndma.gov.in/",
+          },
+        ],
+        indiaAlerts: [],
+        worldwide: [],
+        flood: {
+          available: true,
+          todayDischarge: 120,
+          maxDischarge: 640,
+          severity: "moderate",
+          summary: "Moderate river discharge (640 m³/s peak).",
+          daily: [
+            { date: "2026-12-03", discharge: 120 },
+            { date: "2026-12-04", discharge: 640 },
+          ],
+        },
+        sources: { usgs: { ok: true }, ndma: { ok: true }, flood: { ok: true } },
+        disclaimer: "Automated awareness only.",
+        last_updated: new Date().toISOString(),
+      }),
+    });
+
+    render(<DisasterPanel city={{ name: "Phagwara", latitude: 31.25, longitude: 75.7, admin1: "Punjab" }} />);
+
+    expect(screen.getByRole("link", { name: /dial 112/i })).toHaveAttribute("href", "tel:112");
+
+    await waitFor(() => {
+      expect(screen.getByText("Thunderstorm Warning")).toBeInTheDocument();
+    });
+
+    expect(screen.getByText("Affects your area")).toBeInTheDocument();
+    expect(screen.getByText(/River Discharge & Flood Status/i)).toBeInTheDocument();
+
+    const moreBtn = screen.getByRole("button", { name: /\+1 more/i });
+    fireEvent.click(moreBtn);
+    expect(screen.getByText("Amritsar")).toBeInTheDocument();
+  });
+});

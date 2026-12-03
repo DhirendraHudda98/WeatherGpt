@@ -90,8 +90,6 @@ export function WeatherProvider({ children }) {
   const [weatherData, setWeatherData] = useState(null);
   const [airQualityData, setAirQualityData] = useState(null);
   const [alerts, setAlerts] = useState([]);
-  const [disasterNearby, setDisasterNearby] = useState([]);
-  const [disasterEvents, setDisasterEvents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
@@ -197,26 +195,11 @@ export function WeatherProvider({ children }) {
     };
   }, [city, forecastDays, fetchWeather, fetchAirQuality]);
 
-  const fetchDisasters = useCallback(
-    async (lat = city.latitude, lon = city.longitude) => {
-      try {
-        const res = await fetch(`/api/disasters?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`);
-        if (res.ok) {
-          const data = await res.json();
-          setDisasterNearby(data.nearby || []);
-          setDisasterEvents(data.events || []);
-        }
-      } catch {}
-    },
-    [city]
-  );
-
   useEffect(() => {
     fetchWeather(city.latitude, city.longitude, forecastDays, city.name);
     fetchAirQuality(city.latitude, city.longitude, city.name);
-    fetchDisasters(city.latitude, city.longitude);
     fetchCacheStatus();
-  }, [city, forecastDays, fetchWeather, fetchAirQuality, fetchDisasters, fetchCacheStatus]);
+  }, [city, forecastDays, fetchWeather, fetchAirQuality, fetchCacheStatus]);
 
   const selectCity = (newCity) => {
     setCity(newCity);
@@ -308,9 +291,6 @@ export function WeatherProvider({ children }) {
         weatherData,
         airQualityData,
         alerts,
-        disasterNearby,
-        disasterEvents,
-        fetchDisasters,
         loading,
         error,
         isOffline,

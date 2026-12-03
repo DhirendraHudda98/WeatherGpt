@@ -35,17 +35,8 @@ const INDIA_GEOJSON = {
  * Offline-friendly interactive SVG Map of India powered by d3-geo (geoMercator)
  * with color + shape markers, hover tooltips, and click-to-open alert detail modal.
  */
-export default function IndiaAlertMap({ regions = [], disasterEvents = [], onSelectHub }) {
+export default function IndiaAlertMap({ regions = [], onSelectHub }) {
   const [hovered, setHovered] = useState(null);
-  const [hoveredQuake, setHoveredQuake] = useState(null);
-
-  const recentQuakes = useMemo(
-    () =>
-      (disasterEvents || []).filter(
-        (e) => e.type === "earthquake" && Number(e.magnitude) >= 5 && Number(e.ageHours) <= 48
-      ),
-    [disasterEvents]
-  );
 
   const { projection, indiaPath } = useMemo(() => {
     const proj = geoMercator().fitExtent(
@@ -175,73 +166,12 @@ export default function IndiaAlertMap({ regions = [], disasterEvents = [], onSel
               );
             })}
 
-            {/* Recent M>=5 Earthquakes (last 48h) */}
-            {recentQuakes.map((q) => {
-              const coords = projection([q.longitude, q.latitude]);
-              if (!coords) return null;
-              const [qx, qy] = coords;
-              const qCfg = MARKER_CONFIG[q.severity] || MARKER_CONFIG.moderate;
-              return (
-                <g
-                  key={q.id}
-                  transform={`translate(${qx}, ${qy})`}
-                  className="cursor-pointer focus:outline-none"
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`Earthquake M${q.magnitude} near ${q.place}`}
-                  onMouseEnter={() => {
-                    setHovered(null);
-                    setHoveredQuake(q);
-                  }}
-                  onFocus={() => {
-                    setHovered(null);
-                    setHoveredQuake(q);
-                  }}
-                  onClick={() => {
-                    setHovered(null);
-                    setHoveredQuake(q);
-                  }}
-                >
-                  <polygon
-                    points="0,-8 8,0 0,8 -8,0"
-                    fill={qCfg.fill}
-                    stroke="#ffffff"
-                    strokeWidth="1.5"
-                  />
-                </g>
-              );
-            })}
           </svg>
         </div>
 
         {/* Hover / Focus Live Preview Panel */}
         <div className="w-full lg:flex-1 space-y-3">
-          {hoveredQuake ? (
-            <div className="glass-metric p-4 space-y-2 border border-rose-500/45">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-base font-extrabold text-white">
-                  🌋 {hoveredQuake.title}
-                </h4>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-900/70 text-rose-100">
-                  {hoveredQuake.severity?.toUpperCase()}
-                </span>
-              </div>
-              <p className="text-xs text-slate-300">
-                Magnitude {hoveredQuake.magnitude} · Depth {hoveredQuake.depthKm ?? "N/A"} km ·{" "}
-                {new Date(hoveredQuake.time).toLocaleString()}
-              </p>
-              {hoveredQuake.url && (
-                <a
-                  href={hoveredQuake.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs font-bold text-sky-400 hover:underline inline-block"
-                >
-                  USGS Event Details &rarr;
-                </a>
-              )}
-            </div>
-          ) : hovered ? (
+          {hovered ? (
             <div className="glass-metric p-4 space-y-2 border border-amber-500/35">
               <div className="flex items-center justify-between">
                 <div>

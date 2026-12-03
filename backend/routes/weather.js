@@ -20,6 +20,11 @@ import {
 } from "../utils/validators.js";
 
 const router = Router();
+const weatherMemCache = new Map();
+const weatherInFlight = new Map();
+const WEATHER_MEM_TTL_MS = 5 * 60 * 1000;
+const INDIA_ALERTS_TTL_MS = 20 * 60 * 1000;
+const indiaAlertsCache = { ts: 0, payload: null, inFlight: null };
 
 // ── GET /api/search-city?city=Delhi ─────────────────────────────────────────
 router.get("/search-city", async (req, res) => {
@@ -208,31 +213,45 @@ router.get("/weather", async (req, res) => {
   }
 
   const { lat, lon, days: forecastDays, cityName } = parsed.data;
+  const memKey = `${Number(lat).toFixed(2)}:${Number(lon).toFixed(2)}:${forecastDays}`;
+  const memHit = weatherMemCache.get(memKey);
+  if (memHit && Date.now() - memHit.ts < WEATHER_MEM_TTL_MS) {
+    return res.json(memHit.payload);
+  }
 
   try {
-    const forecastUrl =
-      `https://api.open-meteo.com/v1/forecast?` +
-      `latitude=${lat}&longitude=${lon}` +
-      `&current=temperature_2m,relative_humidity_2m,apparent_temperature,` +
-      `precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,` +
-      `surface_pressure,is_day,uv_index,cloud_cover,visibility,dew_point_2m` +
-      `&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,` +
-      `precipitation,wind_speed_10m,weather_code,uv_index,soil_temperature_6cm,soil_moisture_0_to_7cm` +
-      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,` +
-      `precipitation_probability_max,wind_speed_10m_max,uv_index_max,sunrise,sunset,et0_fao_evapotranspiration` +
-      `&forecast_days=${forecastDays}` +
-      `&temperature_unit=celsius&wind_speed_unit=kmh&timezone=auto`;
+    let fetchPromise = weatherInFlight.get(memKey);
+    if (!fetchPromise) {
+      fetchPromise = (async () => {
+        const forecastUrl =
+          `https://api.open-meteo.com/v1/forecast?` +
+          `latitude=${lat}&longitude=${lon}` +
+          `&current=temperature_2m,relative_humidity_2m,apparent_temperature,` +
+          `precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,` +
+          `surface_pressure,is_day,uv_index,cloud_cover,visibility,dew_point_2m` +
+          `&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,` +
+          `precipitation,wind_speed_10m,weather_code,uv_index,soil_temperature_6cm,soil_moisture_0_to_7cm` +
+          `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,` +
+          `precipitation_probability_max,wind_speed_10m_max,uv_index_max,sunrise,sunset,et0_fao_evapotranspiration` +
+          `&forecast_days=${forecastDays}` +
+          `&temperature_unit=celsius&wind_speed_unit=kmh&timezone=auto`;
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-    const forecastRes = await fetch(forecastUrl, { signal: controller.signal });
-    clearTimeout(timeout);
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        const forecastRes = await fetch(forecastUrl, { signal: controller.signal });
+        clearTimeout(timeout);
 
-    if (!forecastRes.ok) {
-      throw new Error(`Open-Meteo API returned HTTP ${forecastRes.status}`);
+        if (!forecastRes.ok) {
+          throw new Error(`Open-Meteo API returned HTTP ${forecastRes.status}`);
+        }
+        return forecastRes.json();
+      })().finally(() => {
+        weatherInFlight.delete(memKey);
+      });
+      weatherInFlight.set(memKey, fetchPromise);
     }
 
-    const forecast = await forecastRes.json();
+    const forecast = await fetchPromise;
     const resolvedCity = cityName || req.query.city || "Selected Location";
 
     // Save successful forecast to local offline cache
@@ -258,7 +277,7 @@ router.get("/weather", async (req, res) => {
       hourly: forecast.hourly,
     });
 
-    return res.json({
+    const payload = {
       forecast,
       alerts,
       data_source: "open-meteo",
@@ -267,7 +286,9 @@ router.get("/weather", async (req, res) => {
       city: resolvedCity,
       latitude: Number(lat),
       longitude: Number(lon),
-    });
+    };
+    weatherMemCache.set(memKey, { ts: Date.now(), payload });
+    return res.json(payload);
   } catch (err) {
     logger.warn({ err: err.message }, "Weather API failed; attempting offline cache fallback");
 
@@ -572,28 +593,39 @@ const SEVERITY_RANK = { severe: 0, high: 1, moderate: 2, medium: 2, low: 3 };
 // ── GET /api/india-alerts ───────────────────────────────────────────────────
 // Batched Pan-India alert scan via Open-Meteo with offline fallback
 router.get("/india-alerts", async (_req, res) => {
+  if (indiaAlertsCache.payload && Date.now() - indiaAlertsCache.ts < INDIA_ALERTS_TTL_MS) {
+    return res.json(indiaAlertsCache.payload);
+  }
+
   const lats = INDIA_HUBS.map((c) => c.lat).join(",");
   const lons = INDIA_HUBS.map((c) => c.lon).join(",");
 
   try {
-    const url =
-      `https://api.open-meteo.com/v1/forecast?` +
-      `latitude=${lats}&longitude=${lons}` +
-      `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,uv_index` +
-      `&hourly=temperature_2m,precipitation` +
-      `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,et0_fao_evapotranspiration` +
-      `&forecast_days=3&timezone=Asia%2FKolkata`;
+    if (!indiaAlertsCache.inFlight) {
+      indiaAlertsCache.inFlight = (async () => {
+        const url =
+          `https://api.open-meteo.com/v1/forecast?` +
+          `latitude=${lats}&longitude=${lons}` +
+          `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,uv_index` +
+          `&hourly=temperature_2m,precipitation` +
+          `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,et0_fao_evapotranspiration` +
+          `&forecast_days=3&timezone=Asia%2FKolkata`;
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 7000);
-    const response = await fetch(url, { signal: controller.signal });
-    clearTimeout(timeout);
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 7000);
+        const response = await fetch(url, { signal: controller.signal });
+        clearTimeout(timeout);
 
-    if (!response.ok) {
-      throw new Error(`Open-Meteo India batch returned HTTP ${response.status}`);
+        if (!response.ok) {
+          throw new Error(`Open-Meteo India batch returned HTTP ${response.status}`);
+        }
+        return response.json();
+      })().finally(() => {
+        indiaAlertsCache.inFlight = null;
+      });
     }
 
-    const batch = await response.json();
+    const batch = await indiaAlertsCache.inFlight;
     const items = Array.isArray(batch) ? batch : [batch];
 
     const regions = INDIA_HUBS.map((hub, idx) => {
@@ -679,12 +711,15 @@ router.get("/india-alerts", async (_req, res) => {
 
     await saveCachedIndiaAlerts(payload);
 
-    return res.json({
+    const responsePayload = {
       ...payload,
       data_source: "open-meteo",
       offline: false,
       last_updated: new Date().toISOString(),
-    });
+    };
+    indiaAlertsCache.ts = Date.now();
+    indiaAlertsCache.payload = responsePayload;
+    return res.json(responsePayload);
   } catch (err) {
     logger.warn({ err: err.message }, "India alerts batch failed; checking offline cache");
     const cache = await readOfflineCache();

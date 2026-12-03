@@ -179,7 +179,7 @@ router.post("/ask", async (req, res) => {
       : "No active hazard alerts.";
 
   const disasterSummary = disasterContextForPrompt(
-    cache.lastDisasters?.events,
+    cache.lastDisasters,
     city?.latitude ?? activeForecast?.latitude,
     city?.longitude ?? activeForecast?.longitude
   );
@@ -242,8 +242,9 @@ ${historySummaryText}
 Active System Alerts:
 ${activeAlertsList}
 
-Earthquake / Tsunami / Disaster Screening (automated, unofficial):
+Disaster, Earthquake, Flood & NDMA SACHET Screening (automated, unofficial):
 ${disasterSummary}
+Note: Give a calm, practical safety answer without creating panic. Always remind the user to follow official NDMA, IMD, INCOIS, and local authority instructions for emergencies.
 
 User Question: "${question}"
 

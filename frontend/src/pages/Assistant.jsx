@@ -493,10 +493,17 @@ export default function Assistant() {
               >
                 {!isUser && (
                   <div className="flex items-center justify-between gap-2 mb-1.5 text-[10px] font-bold text-amber-400">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span>WeatherGPT Advisory</span>
                       {m.model && (
                         <span className="text-slate-400 font-normal">[{m.model}]</span>
+                      )}
+                      {m.provider && (
+                        <span className="px-2 py-0.5 rounded-full bg-white/10 text-slate-200 font-semibold">
+                          {m.provider === "online"
+                            ? "Groq Cloud · Weather + Disaster Context"
+                            : "Local Ollama · Offline Cache"}
+                        </span>
                       )}
                     </div>
                     <button

@@ -1,292 +1,146 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
+import request from "supertest";
 import {
-  haversineKm,
-  classifyEarthquakeSeverity,
+  classifyEarthquakeAlert,
   normalizeUsgsEvents,
-  normalizeGdacsEvents,
-  filterNearbyAlerts,
-  summarizeDisasters,
+  normalizeNdmaAlerts,
+  normalizeFloodForecast,
   disasterContextForPrompt,
-  getDisasterSnapshot,
+  DISASTER_DISCLAIMER,
   clearDisasterMemoryCache,
 } from "../utils/disasters.js";
 import { createDisastersRouter } from "../routes/disasters.js";
 
-const NOW = new Date("2026-12-03T12:00:00Z").getTime();
-const HOURS_AGO = (h) => NOW - h * 3600000;
-
-test("haversineKm computes Delhi-Mumbai distance accurately (~1135-1155 km)", () => {
-  const km = haversineKm(28.6139, 77.209, 19.076, 72.8777);
-  assert.ok(km > 1130 && km < 1165, `Expected ~1148 km, got ${km}`);
+test("classifyEarthquakeAlert enforces tsunami, magnitude, and distance rules", () => {
+  assert.equal(classifyEarthquakeAlert(5.0, 900, 1).severity, "severe");
+  assert.equal(classifyEarthquakeAlert(5.0, 900, 1).type, "tsunami");
+  assert.equal(classifyEarthquakeAlert(6.7, 250, 0).severity, "severe");
+  assert.equal(classifyEarthquakeAlert(5.8, 450, 0).severity, "high");
+  assert.equal(classifyEarthquakeAlert(4.8, 700, 0).severity, "moderate");
+  assert.equal(classifyEarthquakeAlert(5.2, 1500, 0).severity, "low");
 });
 
-test("classifyEarthquakeSeverity enforces magnitude and 48h age thresholds", () => {
-  assert.equal(classifyEarthquakeSeverity(7.2, 2), "severe");
-  assert.equal(classifyEarthquakeSeverity(6.3, 10), "high");
-  assert.equal(classifyEarthquakeSeverity(5.4, 24), "moderate");
-  assert.equal(classifyEarthquakeSeverity(4.6, 5), "low");
-  assert.equal(classifyEarthquakeSeverity(7.5, 49), "low");
-});
+test("normalizeUsgsEvents parses valid GeoJSON and tolerates malformed input", () => {
+  assert.deepEqual(normalizeUsgsEvents(null), []);
+  assert.deepEqual(normalizeUsgsEvents({ features: [null, { properties: {} }] }), []);
 
-test("normalizeUsgsEvents triggers tsunami screening for shallow Andaman-Sumatra & Makran quakes, and skips deep/small/outside-zone quakes", () => {
-  const geojson = {
+  const events = normalizeUsgsEvents({
     features: [
-      // 1. Positive: M6.8 shallow in Andaman-Sumatra -> earthquake + tsunami screening (high)
       {
-        id: "eq-andaman",
-        properties: { mag: 6.8, place: "Andaman Islands", time: HOURS_AGO(2), tsunami: 0, url: "https://usgs.gov/1" },
-        geometry: { coordinates: [93.0, 11.5, 25] },
+        id: "eq1",
+        properties: { mag: 6.2, place: "Near Andaman", time: Date.now(), tsunami: 1, url: "https://usgs.gov/eq1" },
+        geometry: { coordinates: [92.7, 11.6, 15] },
       },
-      // 2. Positive: M7.6 shallow in Makran -> earthquake (severe) + tsunami screening (severe)
       {
-        id: "eq-makran",
-        properties: { mag: 7.6, place: "Makran Coast", time: HOURS_AGO(1), tsunami: 0 },
-        geometry: { coordinates: [62.0, 25.0, 15] },
+        id: "eq2",
+        properties: { mag: 3.1, place: "Tiny quake", time: Date.now(), tsunami: 0 },
+        geometry: { coordinates: [77.2, 28.6, 10] },
       },
-      // 3. Negative tsunami: M6.9 deep (150 km) in Andaman -> earthquake only
-      {
-        id: "eq-deep",
-        properties: { mag: 6.9, place: "Deep Andaman", time: HOURS_AGO(3), tsunami: 0 },
-        geometry: { coordinates: [94.0, 10.0, 150] },
-      },
-      // 4. Negative tsunami: M6.0 small in Andaman -> earthquake only
-      {
-        id: "eq-small",
-        properties: { mag: 6.0, place: "Small Andaman", time: HOURS_AGO(3), tsunami: 0 },
-        geometry: { coordinates: [94.0, 10.0, 10] },
-      },
-      // 5. Negative tsunami: M6.7 shallow in Delhi (outside tsunami zones, tsunami=0)
-      {
-        id: "eq-inland",
-        properties: { mag: 6.7, place: "Near Delhi", time: HOURS_AGO(1), tsunami: 0 },
-        geometry: { coordinates: [77.2, 28.6, 20] },
-      },
-      // 6. Outside India/Indian Ocean region -> filtered out
-      {
-        id: "eq-japan",
-        properties: { mag: 7.2, place: "Tokyo, Japan", time: HOURS_AGO(1), tsunami: 1 },
-        geometry: { coordinates: [139.7, 35.7, 20] },
-      },
-      // 7. Malformed feature -> ignored without throwing
-      { id: "bad", properties: null, geometry: { coordinates: ["bad"] } },
     ],
-  };
-
-  const events = normalizeUsgsEvents(geojson, NOW);
-  const tsunamis = events.filter((e) => e.type === "tsunami");
-  const quakes = events.filter((e) => e.type === "earthquake");
-
-  assert.equal(quakes.length, 5); // Japan filtered out, malformed skipped
-  assert.equal(tsunamis.length, 2);
-  assert.equal(tsunamis[0].severity, "high");
-  assert.equal(tsunamis[1].severity, "severe");
-  assert.ok(tsunamis[0].title.includes("Tsunami Watch (screening)"));
-  assert.ok(tsunamis[0].action.includes("incois.gov.in"));
+  });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].tsunami, 1);
+  assert.equal(events[0].type, "tsunami");
+  assert.equal(events[0].magnitude, 6.2);
 });
 
-test("normalizeGdacsEvents skips EQ, maps TC/FL/VO/DR/WF, and tolerates garbage input", () => {
-  assert.deepEqual(normalizeGdacsEvents(null, NOW), []);
-  assert.deepEqual(normalizeGdacsEvents({ features: [null, { properties: { eventtype: "EQ" } }] }, NOW), []);
+test("normalizeNdmaAlerts parses SACHET alerts and never throws on malformed input", () => {
+  assert.deepEqual(normalizeNdmaAlerts(undefined), []);
+  assert.deepEqual(normalizeNdmaAlerts({ alerts: ["bad-entry"] }), []);
 
-  const events = normalizeGdacsEvents(
+  const alerts = normalizeNdmaAlerts([
     {
-      features: [
-        {
-          properties: {
-            eventtype: "EQ",
-            eventid: 1,
-            name: "Duplicate Quake",
-            alertlevel: "Red",
-            fromdate: new Date(HOURS_AGO(2)).toISOString(),
-          },
-          geometry: { type: "Point", coordinates: [77.2, 28.6] },
-        },
-        {
-          properties: {
-            eventtype: "TC",
-            eventid: 202,
-            name: "Cyclone Test",
-            alertlevel: "Red",
-            country: "India",
-            fromdate: new Date(HOURS_AGO(4)).toISOString(),
-            severitydata: { severitytext: "130 km/h" },
-            url: { report: "https://gdacs.org/202" },
-          },
-          geometry: { type: "Point", coordinates: [85.8, 20.3] },
-        },
-        {
-          properties: {
-            eventtype: "FL",
-            eventid: 303,
-            name: "Assam Flood",
-            alertlevel: "Orange",
-            country: "India",
-            fromdate: new Date(HOURS_AGO(6)).toISOString(),
-          },
-          geometry: { type: "Point", coordinates: [91.7, 26.1] },
-        },
-      ],
+      identifier: "ndma-1",
+      disaster_type: "Heavy Rain",
+      severity: "Orange",
+      area_description: "Coastal Odisha",
+      warning_message: "Heavy rainfall expected over coastal districts.",
+      polygon: "20.29,85.82 20.30,85.85",
     },
-    NOW
-  );
-
-  assert.equal(events.length, 2);
-  assert.equal(events[0].type, "cyclone");
-  assert.equal(events[0].severity, "severe");
-  assert.equal(events[1].type, "flood");
-  assert.equal(events[1].severity, "high");
-});
-
-test("filterNearbyAlerts bumps local earthquake severity, enforces radius, and excludes low events", () => {
-  const events = [
-    {
-      id: "near-m5",
-      type: "earthquake",
-      severity: "moderate",
-      color: "yellow",
-      magnitude: 5.2,
-      latitude: 28.9,
-      longitude: 77.2,
-      ageHours: 2,
-      source: "USGS",
-      title: "Near Delhi M5.2",
-    },
-    {
-      id: "far-wildfire",
-      type: "wildfire",
-      severity: "high",
-      color: "orange",
-      latitude: 13.0,
-      longitude: 80.2,
-      ageHours: 2,
-      source: "GDACS",
-      title: "Far Wildfire",
-    },
-    {
-      id: "low-info",
-      type: "earthquake",
-      severity: "low",
-      color: "green",
-      magnitude: 4.5,
-      latitude: 28.6,
-      longitude: 77.2,
-      ageHours: 2,
-      source: "USGS",
-      title: "Minor Quake",
-    },
-  ];
-
-  const nearby = filterNearbyAlerts(events, 28.61, 77.21);
-  assert.equal(nearby.length, 1);
-  assert.equal(nearby[0].id, "near-m5");
-  assert.equal(nearby[0].severity, "high"); // M>=5 within 100 km bumped to high
-});
-
-test("disasterContextForPrompt and summarizeDisasters return expected text and counts", () => {
-  assert.equal(disasterContextForPrompt(null, 28.6, 77.2), "data not available");
-  assert.equal(disasterContextForPrompt([], null, 77.2), "data not available");
-  assert.ok(disasterContextForPrompt([], 28.6, 77.2).includes("No significant"));
-
-  const summary = summarizeDisasters([
-    { type: "earthquake", severity: "severe" },
-    { type: "tsunami", severity: "high" },
   ]);
-  assert.equal(summary.total, 2);
-  assert.equal(summary.byType.earthquake, 1);
-  assert.equal(summary.byType.tsunami, 1);
-  assert.equal(summary.bySeverity.severe, 1);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].source, "NDMA SACHET");
+  assert.equal(alerts[0].severity, "high");
+  assert.equal(alerts[0].latitude, 20.29);
 });
 
-test("GET /api/disasters handles success, bad coords (400), partial failure, and cache fallback", async () => {
-  clearDisasterMemoryCache();
+test("normalizeFloodForecast computes peak discharge and tolerates missing data", () => {
+  assert.equal(normalizeFloodForecast(null).available, false);
+  const flood = normalizeFloodForecast({
+    daily: {
+      time: ["2026-12-03", "2026-12-04"],
+      river_discharge: [120, 640],
+    },
+  });
+  assert.equal(flood.available, true);
+  assert.equal(flood.todayDischarge, 120);
+  assert.equal(flood.maxDischarge, 640);
+  assert.equal(flood.severity, "moderate");
+});
 
-  // Mock fetch where USGS succeeds and GDACS fails -> partial failure allowed
-  const partialSnapshotFn = async () =>
-    getDisasterSnapshot({
-      bypassCache: true,
-      nowMs: NOW,
-      fetchFn: async (url) => {
-        if (url.includes("usgs")) {
-          return {
-            ok: true,
-            json: async () => ({
-              features: [
-                {
-                  id: "q1",
-                  properties: { mag: 5.5, place: "Delhi Region", time: HOURS_AGO(1), tsunami: 0 },
-                  geometry: { coordinates: [77.3, 28.6, 10] },
-                },
-              ],
-            }),
-          };
-        }
-        throw new Error("GDACS down");
-      },
-    });
+test("disasterContextForPrompt summarizes nearby quakes, NDMA alerts, and flood risk", () => {
+  const txt = disasterContextForPrompt(
+    {
+      worldwide: [
+        { type: "earthquake", magnitude: 5.5, place: "Haryana", latitude: 28.7, longitude: 77.1, depthKm: 10, tsunami: 0 },
+      ],
+      indiaAlerts: [{ severity: "high", title: "Thunderstorm", area: "Delhi" }],
+      flood: { available: true, summary: "Moderate river discharge (640 m³/s peak)." },
+    },
+    28.61,
+    77.23
+  );
+  assert.match(txt, /USGS EARTHQUAKE/);
+  assert.match(txt, /NDMA SACHET HIGH/);
+  assert.match(txt, /Open-Meteo Flood/);
+});
+
+test("GET /api/disasters validates coords, serves live snapshot, and falls back to offline cache", async () => {
+  clearDisasterMemoryCache();
+  let saved = null;
+
+  const router = createDisastersRouter({
+    getSnapshotFn: async (lat, lon) => ({
+      nearby: [{ id: "eq1", title: "M5.5 Quake", severity: "high", distanceKm: 50 }],
+      worldwide: [],
+      indiaAlerts: [],
+      flood: { available: false, daily: [] },
+      summary: { nearbyCount: 1 },
+      sources: { usgs: { ok: true }, ndma: { ok: true }, flood: { ok: false } },
+      disclaimer: DISASTER_DISCLAIMER,
+    }),
+    readCacheFn: async () => ({ lastDisasters: saved }),
+    saveCacheFn: async (snap) => {
+      saved = { ...snap, fetchedAt: "2026-12-03T12:00:00.000Z" };
+    },
+  });
 
   const app = express();
-  app.use(
-    "/api",
-    createDisastersRouter({
-      getSnapshotFn: partialSnapshotFn,
-      readCacheFn: async () => ({
-        lastDisasters: {
-          events: [{ id: "cached-1", type: "flood", severity: "high", latitude: 28.6, longitude: 77.2, ageHours: 3, time: new Date(HOURS_AGO(3)).toISOString(), source: "GDACS", title: "Cached Flood" }],
-          fetchedAt: new Date(HOURS_AGO(1)).toISOString(),
-        },
-      }),
-      saveCacheFn: async () => {},
-    })
-  );
+  app.use("/api", router);
 
-  const server = app.listen(0);
-  const { port } = server.address();
+  const bad = await request(app).get("/api/disasters?lat=200&lon=77");
+  assert.equal(bad.status, 400);
 
-  try {
-    // 1. Bad lat/lon -> 400
-    const badRes = await fetch(`http://127.0.0.1:${port}/api/disasters?lat=999&lon=77`);
-    assert.equal(badRes.status, 400);
+  const ok = await request(app).get("/api/disasters?lat=28.61&lon=77.23");
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.offline, false);
+  assert.equal(ok.body.nearby.length, 1);
+  assert.equal(ok.body.disclaimer, DISASTER_DISCLAIMER);
 
-    // 2. Partial failure -> 200 with usgs ok, gdacs failed
-    const okRes = await fetch(`http://127.0.0.1:${port}/api/disasters?lat=28.61&lon=77.21`);
-    assert.equal(okRes.status, 200);
-    const okJson = await okRes.json();
-    assert.equal(okJson.sources.usgs.ok, true);
-    assert.equal(okJson.sources.gdacs.ok, false);
-    assert.equal(okJson.nearby.length, 1);
+  const offlineRouter = createDisastersRouter({
+    getSnapshotFn: async () => {
+      throw new Error("Network down");
+    },
+    readCacheFn: async () => ({ lastDisasters: saved }),
+    saveCacheFn: async () => {},
+  });
+  const offlineApp = express();
+  offlineApp.use("/api", offlineRouter);
 
-    // 3. Both fail -> offline cache fallback
-    const appFallback = express();
-    appFallback.use(
-      "/api",
-      createDisastersRouter({
-        getSnapshotFn: async () => {
-          throw new Error("Both down");
-        },
-        readCacheFn: async () => ({
-          lastDisasters: {
-            events: [{ id: "cached-1", type: "flood", severity: "high", latitude: 28.6, longitude: 77.2, ageHours: 3, time: new Date(HOURS_AGO(3)).toISOString(), source: "GDACS", title: "Cached Flood" }],
-            fetchedAt: new Date(HOURS_AGO(1)).toISOString(),
-          },
-        }),
-        saveCacheFn: async () => {},
-      })
-    );
-    const srv2 = appFallback.listen(0);
-    const port2 = srv2.address().port;
-    try {
-      const fbRes = await fetch(`http://127.0.0.1:${port2}/api/disasters?lat=28.61&lon=77.21`);
-      assert.equal(fbRes.status, 200);
-      const fbJson = await fbRes.json();
-      assert.equal(fbJson.offline, true);
-      assert.equal(fbJson.data_source, "offline-cache");
-      assert.equal(fbJson.nearby[0].id, "cached-1");
-    } finally {
-      srv2.close();
-    }
-  } finally {
-    server.close();
-  }
+  const offRes = await request(offlineApp).get("/api/disasters?lat=28.61&lon=77.23");
+  assert.equal(offRes.status, 200);
+  assert.equal(offRes.body.offline, true);
+  assert.equal(offRes.body.nearby.length, 1);
 });

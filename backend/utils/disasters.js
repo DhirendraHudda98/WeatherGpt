@@ -1,381 +1,588 @@
-const USGS_URL = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson";
-const GDACS_BASE_URL = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH";
+import { logger } from "./logger.js";
 
-export const REGION_BOUNDS = {
-  minLat: -12,
-  maxLat: 42,
-  minLon: 55,
-  maxLon: 105,
+const EARTH_RADIUS_KM = 6371;
+const USGS_ALL_DAY_URL =
+  "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson";
+const NDMA_SACHET_URL =
+  "https://sachet.ndma.gov.in/cap_public_website/FetchAllAlertDetails";
+const OPEN_METEO_FLOOD_BASE = "https://flood-api.open-meteo.com/v1/flood";
+
+export const DISASTER_DISCLAIMER =
+  "Automated awareness from USGS, NDMA SACHET, and Open-Meteo Flood API — NOT an official warning. For emergencies, follow official NDMA, IMD, INCOIS, and local disaster management instructions (Dial 112 in India).";
+
+const SNAPSHOT_TTL_MS = 5 * 60 * 1000;
+const DEFAULT_RADIUS_KM = 300;
+const SEVERITY_WEIGHT = { severe: 4, high: 3, moderate: 2, low: 1 };
+
+const STATE_NEIGHBORS = {
+  punjab: ["himachal pradesh", "haryana", "rajasthan", "jammu and kashmir", "chandigarh", "ladakh"],
+  haryana: ["punjab", "himachal pradesh", "uttarakhand", "uttar pradesh", "delhi", "rajasthan", "chandigarh"],
+  delhi: ["haryana", "uttar pradesh", "rajasthan"],
+  "uttar pradesh": ["uttarakhand", "himachal pradesh", "haryana", "delhi", "rajasthan", "madhya pradesh", "chhattisgarh", "jharkhand", "bihar"],
+  maharashtra: ["gujarat", "madhya pradesh", "chhattisgarh", "telangana", "karnataka", "goa"],
+  gujarat: ["rajasthan", "madhya pradesh", "maharashtra"],
+  rajasthan: ["punjab", "haryana", "uttar pradesh", "madhya pradesh", "gujarat"],
+  "tamil nadu": ["kerala", "karnataka", "andhra pradesh", "puducherry"],
+  kerala: ["karnataka", "tamil nadu"],
+  karnataka: ["maharashtra", "goa", "kerala", "tamil nadu", "andhra pradesh", "telangana"],
+  "andhra pradesh": ["odisha", "chhattisgarh", "telangana", "karnataka", "tamil nadu"],
+  telangana: ["maharashtra", "chhattisgarh", "andhra pradesh", "karnataka"],
+  odisha: ["west bengal", "jharkhand", "chhattisgarh", "andhra pradesh"],
+  "west bengal": ["sikkim", "assam", "bihar", "jharkhand", "odisha"],
+  bihar: ["uttar pradesh", "jharkhand", "west bengal"],
+  jharkhand: ["bihar", "uttar pradesh", "chhattisgarh", "odisha", "west bengal"],
+  "madhya pradesh": ["uttar pradesh", "chhattisgarh", "maharashtra", "gujarat", "rajasthan"],
+  chhattisgarh: ["uttar pradesh", "jharkhand", "odisha", "andhra pradesh", "telangana", "maharashtra", "madhya pradesh"],
+  assam: ["arunachal pradesh", "nagaland", "manipur", "mizoram", "tripura", "meghalaya", "west bengal"],
+  "himachal pradesh": ["jammu and kashmir", "ladakh", "punjab", "haryana", "uttarakhand"],
+  uttarakhand: ["himachal pradesh", "haryana", "uttar pradesh"],
 };
 
-export const RELEVANCE_RADIUS_KM = {
-  earthquake: 500,
-  tsunami: 2500,
-  cyclone: 1500,
-  flood: 500,
-  volcano: 500,
-  drought: 500,
-  wildfire: 300,
+// Approximate coastal bounding check for India (peninsular coast + islands)
+export function isCoastalLocation(lat, lon) {
+  const la = Number(lat);
+  const lo = Number(lon);
+  if (!Number.isFinite(la) || !Number.isFinite(lo)) return false;
+  // Andaman & Nicobar / Lakshadweep islands
+  if ((la >= 6 && la <= 14 && lo >= 91 && lo <= 95) || (la >= 8 && la <= 13 && lo >= 71 && lo <= 75)) {
+    return true;
+  }
+  // Peninsular India below 23.5N near Arabian Sea or Bay of Bengal
+  if (la <= 23.5 && la >= 7.5 && (lo <= 74.5 || lo >= 79.5)) {
+    return true;
+  }
+  return false;
+}
+
+export function normalizeHazardType(rawTitle, rawType) {
+  const s = `${rawTitle || ""} ${rawType || ""}`.toLowerCase();
+  if (s.includes("tsunami")) return "tsunami";
+  if (s.includes("earthquake") || s.includes("seismic")) return "earthquake";
+  if (s.includes("flood") || s.includes("inundation") || s.includes("river")) return "flood";
+  if (s.includes("fire") || s.includes("wildfire") || s.includes("forest")) return "fire";
+  if (s.includes("avalanche") || s.includes("landslide")) return "avalanche";
+  if (s.includes("cyclone") || s.includes("storm") || s.includes("gale")) return "cyclone";
+  if (s.includes("heat") || s.includes("hot")) return "heat";
+  if (s.includes("rain") || s.includes("thunder") || s.includes("lightning")) return "rain";
+  return "other";
+}
+
+export function computeRelevanceScore(severity, distanceKm) {
+  const weight = SEVERITY_WEIGHT[severity] || 1;
+  const dist = Number.isFinite(distanceKm) ? Math.max(1, distanceKm) : 2000;
+  return Number(((weight * 1000) / (dist + 50)).toFixed(3));
+}
+const globalFeedCache = {
+  ts: 0,
+  data: null,
+  inFlight: null,
 };
+const floodCache = new Map();
+const floodInFlight = new Map();
 
-const GDACS_TYPE_MAP = {
-  TC: "cyclone",
-  FL: "flood",
-  VO: "volcano",
-  DR: "drought",
-  WF: "wildfire",
-};
-
-const SEVERITY_COLOR = {
-  severe: "red",
-  high: "orange",
-  moderate: "yellow",
-  low: "green",
-};
-
-const SEVERITY_RANK = {
-  severe: 0,
-  high: 1,
-  moderate: 2,
-  low: 3,
-};
-
-const EARTHQUAKE_ACTION =
-  "Automated alert (not official): Drop, Cover and Hold On; stay away from windows; expect aftershocks; check for gas leaks and damage; avoid lifts; inspect farm structures, bunds, canals and grain stores.";
-
-const TSUNAMI_ACTION =
-  "Automated Tsunami Watch screening — NOT an official warning. Check INCOIS (incois.gov.in) and local authorities. Natural-sign guidance: if on the coast and you feel strong or long shaking, or see the sea suddenly recede, move immediately to high ground or inland without waiting for an official alert, and stay away from beaches, harbours and river mouths.";
-
-const GDACS_ACTIONS = {
-  cyclone:
-    "Automated alert (not official): Follow IMD bulletins (mausam.imd.gov.in) and state disaster authority instructions; secure produce and livestock; stay away from the sea; evacuate if told.",
-  flood:
-    "Automated alert (not official): Move livestock, seed and equipment to higher ground; never cross flowing water; monitor local disaster advisories.",
-  volcano:
-    "Automated alert (not official): Follow official civil defense guidance; stay clear of ashfall zones; protect livestock feed and water sources.",
-  drought:
-    "Automated alert (not official): Conserve water; switch to drip or night irrigation; mulch soil to reduce evaporation loss.",
-  wildfire:
-    "Automated alert (not official): Keep clear of smoke and active fire fronts; clear dry brush around farm structures; follow local emergency services.",
-};
+export function clearDisasterMemoryCache() {
+  globalFeedCache.ts = 0;
+  globalFeedCache.data = null;
+  globalFeedCache.inFlight = null;
+  floodCache.clear();
+  floodInFlight.clear();
+}
 
 export function haversineKm(lat1, lon1, lat2, lon2) {
   const toRad = (deg) => (deg * Math.PI) / 180;
-  const R = 6371;
   const dLat = toRad(lat2 - lat1);
   const dLon = toRad(lon2 - lon1);
   const a =
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round(R * c * 10) / 10;
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
-export function isInRegion(lat, lon) {
-  return (
-    Number.isFinite(lat) &&
-    Number.isFinite(lon) &&
-    lat >= REGION_BOUNDS.minLat &&
-    lat <= REGION_BOUNDS.maxLat &&
-    lon >= REGION_BOUNDS.minLon &&
-    lon <= REGION_BOUNDS.maxLon
-  );
+/**
+ * Classify earthquake severity relative to user distance (km).
+ */
+export function classifyEarthquakeAlert(magnitude, distanceKm, tsunami = 0) {
+  const mag = Number(magnitude);
+  const dist = Number(distanceKm);
+
+  if (Number(tsunami) === 1) {
+    return {
+      severity: "severe",
+      type: "tsunami",
+      advice:
+        "A tsunami flag has been associated with this earthquake. Coastal areas should follow official INCOIS/authority tsunami warnings and move to higher ground if instructed.",
+    };
+  }
+  if (Number.isFinite(mag) && Number.isFinite(dist)) {
+    if (mag >= 6.5 && dist < 300) {
+      return {
+        severity: "severe",
+        type: "earthquake",
+        advice:
+          "Strong earthquake detected near your area. Drop, Cover, Hold On; move away from glass, heavy objects, and unstable structures, and follow official evacuation instructions.",
+      };
+    }
+    if (mag >= 5.5 && dist < 500) {
+      return {
+        severity: "high",
+        type: "earthquake",
+        advice:
+          "Moderate-to-strong earthquake detected nearby. Stay alert for aftershocks and avoid damaged buildings or grain stores.",
+      };
+    }
+    if (mag >= 4.5 && dist < 800) {
+      return {
+        severity: "moderate",
+        type: "earthquake",
+        advice:
+          "Earthquake reported in your region. Be prepared for aftershocks and check irrigation bunds or structures.",
+      };
+    }
+  }
+  return {
+    severity: "low",
+    type: "earthquake",
+    advice: "Distant seismic event recorded globally. Monitor official channels if in a coastal zone.",
+  };
 }
 
-export function isInsideTsunamiZone(lat, lon) {
-  const inAndamanSumatra = lat >= -6 && lat <= 20 && lon >= 90 && lon <= 102;
-  const inMakran = lat >= 23 && lat <= 27 && lon >= 56 && lon <= 68;
-  return inAndamanSumatra || inMakran;
-}
+/**
+ * Defensive parser for USGS GeoJSON feed. Never throws on malformed input.
+ */
+export function normalizeUsgsEvents(geojson) {
+  try {
+    const features = Array.isArray(geojson?.features) ? geojson.features : [];
+    const now = Date.now();
+    const out = [];
 
-export function classifyEarthquakeSeverity(mag, ageHours) {
-  if (!Number.isFinite(mag)) return "low";
-  if (ageHours > 48) return "low";
-  if (mag >= 7) return "severe";
-  if (mag >= 6) return "high";
-  if (mag >= 5) return "moderate";
-  return "low";
-}
-
-export function normalizeUsgsEvents(geojson, nowMs = Date.now()) {
-  if (!geojson || !Array.isArray(geojson.features)) return [];
-  const events = [];
-
-  for (const feat of geojson.features) {
-    try {
-      const props = feat?.properties || {};
-      const coords = feat?.geometry?.coordinates;
-      if (!Array.isArray(coords) || coords.length < 2) continue;
+    for (const f of features) {
+      const props = f?.properties;
+      const coords = f?.geometry?.coordinates;
+      if (!props || !Array.isArray(coords) || coords.length < 2) continue;
 
       const lon = Number(coords[0]);
       const lat = Number(coords[1]);
-      const depthKm = coords.length >= 3 && Number.isFinite(Number(coords[2])) ? Number(coords[2]) : null;
-      const mag = Number(props.mag);
-      const timeMs = Number(props.time);
+      const depthKm = coords[2] != null ? Number(coords[2]) : null;
+      const mag = props.mag != null ? Number(props.mag) : null;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(mag)) continue;
+      if (mag < 4.5 && Number(props.tsunami) !== 1) continue;
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(mag) || !Number.isFinite(timeMs)) {
-        continue;
-      }
-      if (!isInRegion(lat, lon)) continue;
+      const timeMs = Number(props.time) || now;
+      const ageHours = Math.max(0, (now - timeMs) / 3600000);
+      const tsunamiFlag = Number(props.tsunami) === 1 ? 1 : 0;
 
-      const ageHours = Math.max(0, Math.round(((nowMs - timeMs) / 3600000) * 10) / 10);
-      const severity = classifyEarthquakeSeverity(mag, ageHours);
-      const place = typeof props.place === "string" && props.place.trim() ? props.place.trim() : `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
-      const id = String(feat.id || `usgs-${timeMs}-${lat.toFixed(2)}`);
-      const isoTime = new Date(timeMs).toISOString();
-      const url = typeof props.url === "string" ? props.url : "https://earthquake.usgs.gov/";
-
-      events.push({
-        id,
-        type: "earthquake",
-        severity,
-        color: SEVERITY_COLOR[severity],
-        title: `M${mag.toFixed(1)} Earthquake — ${place}`,
-        message: `Magnitude ${mag.toFixed(1)} earthquake${depthKm !== null ? ` at ${depthKm.toFixed(1)} km depth` : ""} near ${place}.`,
-        action: EARTHQUAKE_ACTION,
-        magnitude: mag,
-        depthKm,
-        latitude: lat,
-        longitude: lon,
-        place,
-        time: isoTime,
-        ageHours,
+      out.push({
+        id: `usgs-${f.id || `${lat}-${lon}-${timeMs}`}`,
         source: "USGS",
-        url,
-      });
-
-      // Tsunami Watch (screening) — only within 48h, shallow <= 100 km
-      const zoneTrigger = mag >= 6.5 && depthKm !== null && depthKm <= 100 && isInsideTsunamiZone(lat, lon);
-      const flagTrigger = mag >= 7 && depthKm !== null && depthKm <= 100 && Number(props.tsunami) === 1;
-      if (ageHours <= 48 && (zoneTrigger || flagTrigger)) {
-        const tSeverity = zoneTrigger && mag >= 7.5 ? "severe" : "high";
-        events.push({
-          id: `${id}-tsunami-screening`,
-          type: "tsunami",
-          severity: tSeverity,
-          color: SEVERITY_COLOR[tSeverity],
-          title: `Tsunami Watch (screening) — M${mag.toFixed(1)} near ${place}`,
-          message: `Tsunami Watch (screening): A tsunami is possible following the shallow M${mag.toFixed(1)} earthquake near ${place}, but is NOT confirmed.`,
-          action: TSUNAMI_ACTION,
-          magnitude: mag,
-          depthKm,
-          latitude: lat,
-          longitude: lon,
-          place,
-          time: isoTime,
-          ageHours,
-          source: "USGS Screening",
-          url: "https://incois.gov.in/",
-        });
-      }
-    } catch {
-      // Tolerate malformed single feature
-    }
-  }
-
-  return events;
-}
-
-export function normalizeGdacsEvents(geojson, nowMs = Date.now()) {
-  if (!geojson || !Array.isArray(geojson.features)) return [];
-  const events = [];
-
-  for (const feat of geojson.features) {
-    try {
-      const props = feat?.properties || {};
-      const eventTypeCode = String(props.eventtype || "").toUpperCase();
-      if (eventTypeCode === "EQ") continue; // Avoid duplicates with USGS
-      const type = GDACS_TYPE_MAP[eventTypeCode];
-      if (!type) continue;
-
-      const geom = feat?.geometry;
-      if (!geom || geom.type !== "Point" || !Array.isArray(geom.coordinates) || geom.coordinates.length < 2) {
-        continue;
-      }
-
-      const lon = Number(geom.coordinates[0]);
-      const lat = Number(geom.coordinates[1]);
-      if (!isInRegion(lat, lon)) continue;
-
-      const rawLevel = String(props.alertlevel || "green").toLowerCase();
-      const severity = rawLevel === "red" ? "severe" : rawLevel === "orange" ? "high" : "low";
-      const fromDateMs = props.fromdate ? new Date(props.fromdate).getTime() : nowMs;
-      const validTimeMs = Number.isNaN(fromDateMs) ? nowMs : fromDateMs;
-      const ageHours = Math.max(0, Math.round(((nowMs - validTimeMs) / 3600000) * 10) / 10);
-
-      const name = typeof props.name === "string" && props.name.trim() ? props.name.trim() : `${type.toUpperCase()} Event`;
-      const country = typeof props.country === "string" && props.country.trim() ? props.country.trim() : "Indian Ocean / Region";
-      const sevText = props.severitydata?.severitytext ? String(props.severitydata.severitytext) : "";
-      const url = props.url?.report || "https://www.gdacs.org/";
-      const id = `gdacs-${eventTypeCode}-${props.eventid || validTimeMs}`;
-
-      events.push({
-        id,
-        type,
-        severity,
-        color: SEVERITY_COLOR[severity],
-        title: `${type.charAt(0).toUpperCase() + type.slice(1)} Alert — ${name}`,
-        message: `${name} (${country})${sevText ? `: ${sevText}` : ""}.`,
-        action: GDACS_ACTIONS[type],
+        type: tsunamiFlag ? "tsunami" : "earthquake",
+        magnitude: Number(mag.toFixed(1)),
+        place: String(props.place || "Unknown location"),
+        time: new Date(timeMs).toISOString(),
+        ageHours: Number(ageHours.toFixed(1)),
+        tsunami: tsunamiFlag,
+        usgsAlert: props.alert ? String(props.alert) : null,
         latitude: lat,
         longitude: lon,
-        place: country,
-        time: new Date(validTimeMs).toISOString(),
-        ageHours,
-        source: "GDACS",
-        url,
+        depthKm: Number.isFinite(depthKm) ? Number(depthKm.toFixed(1)) : null,
+        url: typeof props.url === "string" ? props.url : "https://earthquake.usgs.gov/",
       });
-    } catch {
-      // Tolerate malformed single feature
-    }
-  }
-
-  return events;
-}
-
-export function filterNearbyAlerts(events, lat, lon) {
-  if (!Array.isArray(events) || !Number.isFinite(lat) || !Number.isFinite(lon)) return [];
-
-  const nearby = [];
-  for (const ev of events) {
-    if (ev.severity === "low") continue; // Informational events are never alerts
-    const maxRadius = RELEVANCE_RADIUS_KM[ev.type] ?? 500;
-    const distanceKm = haversineKm(lat, lon, ev.latitude, ev.longitude);
-    if (distanceKm > maxRadius) continue;
-
-    let bumpedSeverity = ev.severity;
-    if (ev.type === "earthquake" && ev.ageHours <= 48 && Number.isFinite(ev.magnitude)) {
-      if (ev.magnitude >= 6 && distanceKm <= 300) {
-        bumpedSeverity = "severe";
-      } else if (ev.magnitude >= 5 && distanceKm <= 100 && SEVERITY_RANK[bumpedSeverity] > SEVERITY_RANK.high) {
-        bumpedSeverity = "high";
-      }
     }
 
-    nearby.push({
-      ...ev,
-      severity: bumpedSeverity,
-      color: SEVERITY_COLOR[bumpedSeverity],
-      distanceKm,
-    });
+    return out.sort((a, b) => new Date(b.time) - new Date(a.time));
+  } catch {
+    return [];
   }
-
-  nearby.sort((a, b) => {
-    const sevDiff = (SEVERITY_RANK[a.severity] ?? 9) - (SEVERITY_RANK[b.severity] ?? 9);
-    return sevDiff !== 0 ? sevDiff : (a.distanceKm ?? 0) - (b.distanceKm ?? 0);
-  });
-
-  return nearby;
 }
 
-export function summarizeDisasters(events) {
-  const byType = {
-    earthquake: 0,
-    tsunami: 0,
-    cyclone: 0,
-    flood: 0,
-    volcano: 0,
-    drought: 0,
-    wildfire: 0,
-  };
-  const bySeverity = { severe: 0, high: 0, moderate: 0, low: 0 };
-
-  for (const ev of events || []) {
-    if (byType[ev.type] !== undefined) byType[ev.type] += 1;
-    if (bySeverity[ev.severity] !== undefined) bySeverity[ev.severity] += 1;
-  }
-
-  return {
-    total: (events || []).length,
-    byType,
-    bySeverity,
-  };
+function mapNdmaSeverity(raw) {
+  const s = String(raw || "").toLowerCase();
+  if (s.includes("extreme") || s.includes("red") || s.includes("severe")) return "severe";
+  if (s.includes("severe") || s.includes("orange") || s.includes("high")) return "high";
+  if (s.includes("moderate") || s.includes("yellow")) return "moderate";
+  return "moderate";
 }
 
-export function disasterContextForPrompt(events, lat, lon) {
-  if (
-    !Array.isArray(events) ||
-    lat === null ||
-    lat === undefined ||
-    lon === null ||
-    lon === undefined ||
-    !Number.isFinite(Number(lat)) ||
-    !Number.isFinite(Number(lon))
-  ) {
-    return "data not available";
+function extractNdmaCoords(item) {
+  const lat = Number(item?.latitude ?? item?.lat ?? item?.centroid_lat);
+  const lon = Number(item?.longitude ?? item?.lon ?? item?.lng ?? item?.centroid_lon);
+  if (Number.isFinite(lat) && Number.isFinite(lon)) {
+    return { latitude: lat, longitude: lon };
   }
-  const nearby = filterNearbyAlerts(events, Number(lat), Number(lon));
-  if (nearby.length === 0) {
-    return "No significant earthquake, tsunami, or disaster events detected near this location.";
+  // Try parsing polygon/circle string like "28.61,77.23 ..."
+  const areaStr = String(item?.polygon || item?.area_desc_coords || item?.coordinates || "");
+  const match = areaStr.match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+  if (match) {
+    const pLat = Number(match[1]);
+    const pLon = Number(match[2]);
+    if (Number.isFinite(pLat) && Number.isFinite(pLon) && Math.abs(pLat) <= 90 && Math.abs(pLon) <= 180) {
+      return { latitude: pLat, longitude: pLon };
+    }
   }
-  return nearby
-    .slice(0, 5)
-    .map((e) => `[${e.severity.toUpperCase()} ${e.type}] ${e.title} (${e.distanceKm} km away, ${e.ageHours}h ago, source: ${e.source})`)
-    .join("\n");
+  return { latitude: null, longitude: null };
 }
 
-// In-memory TTL cache (5 minutes)
-const MEMORY_TTL_MS = 5 * 60 * 1000;
-let memorySnapshot = null;
-let memoryFetchedAt = 0;
+/**
+ * Defensive parser for NDMA SACHET FetchAllAlertDetails JSON. Never throws.
+ */
+export function normalizeNdmaAlerts(payload) {
+  try {
+    const rawList = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.alerts)
+      ? payload.alerts
+      : Array.isArray(payload?.data)
+      ? payload.data
+      : [];
 
-export function clearDisasterMemoryCache() {
-  memorySnapshot = null;
-  memoryFetchedAt = 0;
+    const out = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const item = rawList[i];
+      if (!item || typeof item !== "object") continue;
+
+      const title =
+        item.disaster_type ||
+        item.event ||
+        item.headline ||
+        item.alert_type ||
+        "India Official Alert";
+      const area =
+        item.area_description ||
+        item.areaDesc ||
+        item.district ||
+        item.state ||
+        "India";
+      const description =
+        item.warning_message ||
+        item.description ||
+        item.instruction ||
+        `${title} advisory for ${area}.`;
+      const severity = mapNdmaSeverity(item.severity || item.severity_color || item.color);
+      const { latitude, longitude } = extractNdmaCoords(item);
+      const sentTime =
+        item.effective_start_time ||
+        item.sent ||
+        item.created_at ||
+        new Date().toISOString();
+
+      const districts = String(area)
+        .split(/[,;|]+/)
+        .map((d) => d.trim())
+        .filter(Boolean);
+
+      out.push({
+        id: `ndma-${item.identifier || item.id || i}`,
+        source: "NDMA SACHET",
+        type: "india-official",
+        hazardType: normalizeHazardType(title, "india-official"),
+        severity,
+        title: String(title),
+        area: String(area),
+        districts,
+        message: String(description),
+        advice: "Follow official NDMA, IMD, and local district administration instructions.",
+        latitude,
+        longitude,
+        time: sentTime,
+        url: "https://sachet.ndma.gov.in/",
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
-async function fetchJsonWithTimeout(url, fetchFn, timeoutMs = 8000) {
+/**
+ * Defensive parser for Open-Meteo Flood API response. Never throws.
+ */
+export function normalizeFloodForecast(data) {
+  try {
+    const times = Array.isArray(data?.daily?.time) ? data.daily.time : [];
+    const discharges = Array.isArray(data?.daily?.river_discharge)
+      ? data.daily.river_discharge
+      : [];
+    const valid = discharges.map(Number).filter((n) => Number.isFinite(n));
+    if (times.length === 0 || valid.length === 0) {
+      return {
+        available: false,
+        todayDischarge: null,
+        maxDischarge: null,
+        severity: "low",
+        summary: "No river discharge station data at these exact coordinates.",
+        daily: [],
+      };
+    }
+
+    const todayDischarge = Number.isFinite(Number(discharges[0]))
+      ? Number(Number(discharges[0]).toFixed(2))
+      : null;
+    const maxDischarge = Number(Math.max(...valid).toFixed(2));
+    const avgDischarge = valid.reduce((a, b) => a + b, 0) / valid.length;
+
+    let severity = "low";
+    let summary = `Normal river flow (${maxDischarge} m³/s peak over 7 days).`;
+    if (maxDischarge >= 2000 || (avgDischarge > 50 && maxDischarge > avgDischarge * 2.5)) {
+      severity = "high";
+      summary = `Elevated river discharge (${maxDischarge} m³/s peak). Monitor low-lying fields and drainage channels.`;
+    } else if (maxDischarge >= 500) {
+      severity = "moderate";
+      summary = `Moderate river discharge (${maxDischarge} m³/s peak). Keep riverbank fields under watch.`;
+    }
+
+    const daily = times.map((t, idx) => ({
+      date: t,
+      discharge: discharges[idx] != null ? Number(Number(discharges[idx]).toFixed(2)) : null,
+    }));
+
+    return {
+      available: true,
+      todayDischarge,
+      maxDischarge,
+      severity,
+      summary,
+      daily,
+      url: "https://open-meteo.com/en/docs/flood-api",
+    };
+  } catch {
+    return {
+      available: false,
+      todayDischarge: null,
+      maxDischarge: null,
+      severity: "low",
+      summary: "Flood forecast unavailable.",
+      daily: [],
+    };
+  }
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs = 5000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchFn(url, { signal: controller.signal });
-    clearTimeout(timer);
+    const res = await fetch(url, { signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
-  } catch (err) {
+  } finally {
     clearTimeout(timer);
-    throw err;
   }
 }
 
-export async function getDisasterSnapshot({ fetchFn = fetch, nowMs = Date.now(), bypassCache = false } = {}) {
-  if (!bypassCache && memorySnapshot && nowMs - memoryFetchedAt < MEMORY_TTL_MS) {
-    return memorySnapshot;
+async function getGlobalFeeds() {
+  if (globalFeedCache.data && Date.now() - globalFeedCache.ts < SNAPSHOT_TTL_MS) {
+    return globalFeedCache.data;
+  }
+  if (globalFeedCache.inFlight) {
+    return globalFeedCache.inFlight;
   }
 
-  const end = new Date(nowMs);
-  const start = new Date(nowMs - 14 * 24 * 60 * 60 * 1000);
-  const fmt = (d) => d.toISOString().slice(0, 10);
-  const gdacsUrl = `${GDACS_BASE_URL}?eventlist=TC;FL;VO;DR;WF&alertlevel=green;orange;red&fromdate=${fmt(start)}&todate=${fmt(end)}`;
+  globalFeedCache.inFlight = (async () => {
+    const [usgsRes, ndmaRes] = await Promise.allSettled([
+      fetchJsonWithTimeout(USGS_ALL_DAY_URL, 5000),
+      fetchJsonWithTimeout(NDMA_SACHET_URL, 5000),
+    ]);
 
-  const [usgsSettled, gdacsSettled] = await Promise.allSettled([
-    fetchJsonWithTimeout(USGS_URL, fetchFn, 8000),
-    fetchJsonWithTimeout(gdacsUrl, fetchFn, 8000),
+    const earthquakes =
+      usgsRes.status === "fulfilled" ? normalizeUsgsEvents(usgsRes.value) : [];
+    const indiaAlerts =
+      ndmaRes.status === "fulfilled" ? normalizeNdmaAlerts(ndmaRes.value) : [];
+
+    const data = {
+      earthquakes,
+      indiaAlerts,
+      sources: {
+        usgs: {
+          ok: usgsRes.status === "fulfilled",
+          error: usgsRes.status === "rejected" ? usgsRes.reason?.message : null,
+        },
+        ndma: {
+          ok: ndmaRes.status === "fulfilled",
+          error: ndmaRes.status === "rejected" ? ndmaRes.reason?.message : null,
+        },
+      },
+    };
+
+    if (usgsRes.status === "fulfilled" || ndmaRes.status === "fulfilled") {
+      globalFeedCache.ts = Date.now();
+      globalFeedCache.data = data;
+    }
+    return data;
+  })().finally(() => {
+    globalFeedCache.inFlight = null;
+  });
+
+  return globalFeedCache.inFlight;
+}
+
+async function getFloodForCoords(lat, lon) {
+  const key = `${Number(lat).toFixed(2)}:${Number(lon).toFixed(2)}`;
+  const cached = floodCache.get(key);
+  if (cached && Date.now() - cached.ts < SNAPSHOT_TTL_MS) {
+    return { flood: cached.data, ok: true };
+  }
+  if (floodInFlight.has(key)) {
+    return floodInFlight.get(key);
+  }
+
+  const p = (async () => {
+    try {
+      const url = `${OPEN_METEO_FLOOD_BASE}?latitude=${encodeURIComponent(
+        lat
+      )}&longitude=${encodeURIComponent(lon)}&daily=river_discharge&forecast_days=7`;
+      const raw = await fetchJsonWithTimeout(url, 5000);
+      const flood = normalizeFloodForecast(raw);
+      floodCache.set(key, { ts: Date.now(), data: flood });
+      return { flood, ok: true };
+    } catch (err) {
+      logger.warn({ err: err.message }, "Open-Meteo Flood API failed");
+      return { flood: normalizeFloodForecast(null), ok: false, error: err.message };
+    }
+  })().finally(() => {
+    floodInFlight.delete(key);
+  });
+
+  floodInFlight.set(key, p);
+  return p;
+}
+
+/**
+ * Build complete location-aware disaster snapshot.
+ */
+export async function getDisasterSnapshot(lat, lon, options = {}) {
+  const radiusKm = Number.isFinite(Number(options.radiusKm))
+    ? Math.min(Math.max(Number(options.radiusKm), 50), 1500)
+    : DEFAULT_RADIUS_KM;
+  const userState = String(options.state || "").trim().toLowerCase();
+  const userCity = String(options.city || "").trim().toLowerCase();
+  const coastal = isCoastalLocation(lat, lon);
+  const allowedStates = userState
+    ? new Set([userState, ...(STATE_NEIGHBORS[userState] || [])])
+    : null;
+
+  const [feeds, floodResult] = await Promise.all([
+    getGlobalFeeds(),
+    getFloodForCoords(lat, lon),
   ]);
 
-  const sources = {
-    usgs: usgsSettled.status === "fulfilled" ? { ok: true } : { ok: false, error: usgsSettled.reason?.message || "USGS failed" },
-    gdacs: gdacsSettled.status === "fulfilled" ? { ok: true } : { ok: false, error: gdacsSettled.reason?.message || "GDACS failed" },
-  };
+  const enrichedQuakes = feeds.earthquakes.map((q) => {
+    const distanceKm = Math.round(haversineKm(lat, lon, q.latitude, q.longitude));
+    const cls = classifyEarthquakeAlert(q.magnitude, distanceKm, q.tsunami);
+    const effectiveType = !coastal && cls.type === "tsunami" && distanceKm > radiusKm ? "earthquake" : cls.type;
+    const effectiveSeverity =
+      !coastal && cls.type === "tsunami" && distanceKm > radiusKm ? "low" : cls.severity;
+    const affectsUserArea = distanceKm <= radiusKm;
+    return {
+      ...q,
+      distanceKm,
+      severity: effectiveSeverity,
+      type: effectiveType,
+      hazardType: effectiveType,
+      affectsUserArea,
+      relevanceScore: computeRelevanceScore(effectiveSeverity, distanceKm),
+      title:
+        effectiveType === "tsunami"
+          ? `Tsunami Flag — M${q.magnitude} ${q.place}`
+          : `M${q.magnitude} Earthquake — ${q.place}`,
+      advice: cls.advice,
+    };
+  });
 
-  if (!sources.usgs.ok && !sources.gdacs.ok) {
-    throw new Error(`Both disaster feeds failed (USGS: ${sources.usgs.error}; GDACS: ${sources.gdacs.error})`);
-  }
+  const enrichedNdma = feeds.indiaAlerts.map((a) => {
+    const distanceKm =
+      a.latitude != null && a.longitude != null
+        ? Math.round(haversineKm(lat, lon, a.latitude, a.longitude))
+        : null;
+    const areaLower = `${a.area || ""} ${a.title || ""}`.toLowerCase();
+    const matchesCity = Boolean(userCity && areaLower.includes(userCity));
+    const matchesState = Boolean(userState && areaLower.includes(userState));
+    const matchesNeighbor = Boolean(
+      allowedStates && [...allowedStates].some((st) => areaLower.includes(st))
+    );
+    const affectsUserArea =
+      matchesCity || matchesState || (distanceKm != null && distanceKm <= radiusKm);
 
-  const usgsEvents = sources.usgs.ok ? normalizeUsgsEvents(usgsSettled.value, nowMs) : [];
-  const gdacsEvents = sources.gdacs.ok ? normalizeGdacsEvents(gdacsSettled.value, nowMs) : [];
-  const events = [...usgsEvents, ...gdacsEvents].sort(
-    (a, b) => new Date(b.time).getTime() - new Date(a.time).getTime()
+    return {
+      ...a,
+      distanceKm,
+      affectsUserArea,
+      matchesNeighbor,
+      relevanceScore: computeRelevanceScore(
+        a.severity,
+        distanceKm != null ? distanceKm : affectsUserArea ? 50 : matchesNeighbor ? 250 : 1500
+      ),
+    };
+  });
+
+  const nearbyQuakes = enrichedQuakes.filter(
+    (q) => q.distanceKm <= radiusKm || (coastal && q.tsunami === 1 && q.distanceKm <= 1500)
+  );
+  const nearbyNdma = enrichedNdma.filter(
+    (a) => a.affectsUserArea || a.matchesNeighbor || (a.distanceKm != null && a.distanceKm <= radiusKm)
   );
 
-  const snapshot = {
-    events,
-    summary: summarizeDisasters(events),
-    sources,
-    fetchedAt: new Date(nowMs).toISOString(),
-  };
+  const nearby = [...nearbyQuakes, ...nearbyNdma]
+    .sort((a, b) => {
+      if (b.relevanceScore !== a.relevanceScore) return b.relevanceScore - a.relevanceScore;
+      return new Date(b.time) - new Date(a.time);
+    })
+    .slice(0, 30);
 
-  memorySnapshot = snapshot;
-  memoryFetchedAt = nowMs;
-  return snapshot;
+  return {
+    nearby,
+    worldwide: enrichedQuakes.slice(0, 40),
+    indiaAlerts: enrichedNdma
+      .sort((a, b) => b.relevanceScore - a.relevanceScore)
+      .slice(0, 40),
+    flood: floodResult.flood,
+    radiusKm,
+    coastal,
+    summary: {
+      nearbyCount: nearby.length,
+      worldwideQuakes: enrichedQuakes.length,
+      indiaOfficialCount: enrichedNdma.length,
+      tsunamiFlags: enrichedQuakes.filter((q) => q.tsunami === 1).length,
+    },
+    sources: {
+      ...feeds.sources,
+      flood: { ok: floodResult.ok, error: floodResult.error || null },
+    },
+    disclaimer: DISASTER_DISCLAIMER,
+  };
+}
+
+/**
+ * Concise summary string for POST /api/ask AI prompt.
+ */
+export function disasterContextForPrompt(cachedDisasters, lat, lon) {
+  if (!cachedDisasters) {
+    return "No recent nearby earthquake, tsunami, or NDMA SACHET disaster alerts cached.";
+  }
+  const lines = [];
+  const quakes = Array.isArray(cachedDisasters.worldwide)
+    ? cachedDisasters.worldwide
+    : [];
+  for (const q of quakes) {
+    if (q.latitude == null || q.longitude == null || lat == null || lon == null) continue;
+    const dist = Math.round(haversineKm(lat, lon, q.latitude, q.longitude));
+    if (dist <= 800 || q.tsunami === 1) {
+      lines.push(
+        `- [USGS ${q.type.toUpperCase()}] M${q.magnitude} ${q.place} (${dist} km away, depth ${q.depthKm ?? "N/A"} km, tsunami=${q.tsunami})`
+      );
+    }
+    if (lines.length >= 4) break;
+  }
+
+  const india = Array.isArray(cachedDisasters.indiaAlerts)
+    ? cachedDisasters.indiaAlerts.slice(0, 3)
+    : [];
+  for (const a of india) {
+    lines.push(`- [NDMA SACHET ${a.severity.toUpperCase()}] ${a.title} (${a.area})`);
+  }
+
+  if (cachedDisasters.flood?.available) {
+    lines.push(`- [Open-Meteo Flood] ${cachedDisasters.flood.summary}`);
+  }
+
+  return lines.length > 0
+    ? lines.join("\n")
+    : "No significant nearby earthquakes, tsunami flags, or NDMA SACHET alerts.";
 }

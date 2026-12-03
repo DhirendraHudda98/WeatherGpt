@@ -228,16 +228,17 @@ export async function saveCachedIndiaAlerts(indiaAlerts, opts = {}) {
   }
 }
 
-export async function saveCachedDisasters(disastersPayload, opts = {}) {
+export async function saveCachedDisasters(snapshot, opts = {}) {
   try {
-    const events = Array.isArray(disastersPayload?.events)
-      ? disastersPayload.events.slice(0, 150)
-      : [];
     await mutateCache((cache) => {
       cache.lastDisasters = {
-        events,
-        summary: disastersPayload?.summary || { total: events.length, byType: {}, bySeverity: {} },
-        sources: disastersPayload?.sources || {},
+        nearby: Array.isArray(snapshot?.nearby) ? snapshot.nearby.slice(0, 30) : [],
+        worldwide: Array.isArray(snapshot?.worldwide) ? snapshot.worldwide.slice(0, 40) : [],
+        indiaAlerts: Array.isArray(snapshot?.indiaAlerts) ? snapshot.indiaAlerts.slice(0, 40) : [],
+        flood: snapshot?.flood || { available: false, daily: [] },
+        summary: snapshot?.summary || {},
+        sources: snapshot?.sources || {},
+        disclaimer: snapshot?.disclaimer || "",
         fetchedAt: new Date().toISOString(),
       };
     }, opts);
