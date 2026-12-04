@@ -46,6 +46,7 @@ describe("AlertCard & DisasterPanel UI", () => {
             hazardType: "rain",
             severity: "high",
             title: "Thunderstorm Warning",
+            message: "Severe thunderstorm with gusty winds expected over central Punjab.",
             districts: ["Kapurthala", "Jalandhar", "Ludhiana", "Amritsar"],
             distanceKm: 25,
             affectsUserArea: true,
@@ -88,8 +89,18 @@ describe("AlertCard & DisasterPanel UI", () => {
     expect(screen.getByText("Affects your area")).toBeInTheDocument();
     expect(screen.getByText(/River Discharge & Flood Status/i)).toBeInTheDocument();
 
-    const moreBtn = screen.getByRole("button", { name: /\+1 more/i });
+    const moreBtn = screen.getByText("+1 more");
     fireEvent.click(moreBtn);
     expect(screen.getByText("Amritsar")).toBeInTheDocument();
+
+    // Clicking the card opens the Disaster Detail Modal with full description
+    fireEvent.click(screen.getByText("Thunderstorm Warning"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText(/Severe thunderstorm with gusty winds/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /close disaster details/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 });

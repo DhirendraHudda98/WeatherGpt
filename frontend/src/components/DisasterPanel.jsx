@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "motion/react";
+import { motion, AnimatePresence } from "motion/react";
 import { cn } from "../utils/cn.js";
 import {
   Activity,
@@ -19,6 +19,7 @@ import {
   Square,
   Waves,
   Wind,
+  X,
 } from "lucide-react";
 import { useWeatherContext } from "../context/WeatherContext.jsx";
 import {
@@ -130,6 +131,7 @@ export default function DisasterPanel({ city }) {
   const [showDisclaimerInfo, setShowDisclaimerInfo] = useState(false);
   const [expandedCards, setExpandedCards] = useState({});
   const [speakingId, setSpeakingId] = useState(null);
+  const [selectedDisaster, setSelectedDisaster] = useState(null);
 
   const {
     data,
@@ -156,6 +158,15 @@ export default function DisasterPanel({ city }) {
   const error = queryError?.message || null;
 
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
+
+  useEffect(() => {
+    if (!selectedDisaster) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape") setSelectedDisaster(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedDisaster]);
 
   const toggleSpeak = (item) => {
     if (typeof window === "undefined" || !window.speechSynthesis) return;
@@ -406,8 +417,17 @@ export default function DisasterPanel({ city }) {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.18 }}
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedDisaster(item)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedDisaster(item);
+                  }
+                }}
                 className={cn(
-                  "glass-card p-4 space-y-2.5 border border-white/10 transition-all duration-200 hover:-translate-y-0.5",
+                  "glass-card p-4 space-y-2.5 border border-white/10 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-400 focus:outline-none",
                   sevMeta.borderLeft
                 )}
               >
@@ -450,9 +470,10 @@ export default function DisasterPanel({ city }) {
                     {distInfo.extraCount > 0 && (
                       <button
                         type="button"
-                        onClick={() =>
-                          setExpandedCards((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
-                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExpandedCards((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
+                        }}
                         className="px-2 py-0.5 rounded-md bg-sky-900/70 text-sky-100 font-semibold"
                       >
                         {isExpanded ? "Show less" : `+${distInfo.extraCount} more`}
@@ -469,7 +490,10 @@ export default function DisasterPanel({ city }) {
                 <div className="flex items-center justify-between pt-1.5 text-[11px] border-t border-white/10">
                   <button
                     type="button"
-                    onClick={() => toggleSpeak(item)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSpeak(item);
+                    }}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-100 font-semibold"
                   >
                     {speakingId === item.id ? (
@@ -480,22 +504,205 @@ export default function DisasterPanel({ city }) {
                     <span>{speakingId === item.id ? "Stop" : t("listenBtn")}</span>
                   </button>
 
-                  {item.url && (
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-sky-400 font-bold hover:underline"
-                    >
-                      {sourceLabel}
-                    </a>
-                  )}
+                  <div className="flex items-center gap-3">
+                    <span className="text-slate-400 font-medium">Click for details</span>
+                    {item.url && (
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="text-sky-400 font-bold hover:underline"
+                      >
+                        {sourceLabel}
+                      </a>
+                    )}
+                  </div>
                 </div>
               </motion.article>
             );
           })}
         </div>
       )}
+
+      {/* Disaster Detail Modal */}
+      <AnimatePresence>
+        {selectedDisaster && (() => {
+          const sevMeta = SEVERITY_META[selectedDisaster.severity] || SEVERITY_META.moderate;
+          const hz = inferHazardType(selectedDisaster);
+          const HazardIcon = HAZARD_ICONS[hz] || AlertTriangle;
+          const SevIcon = SEVERITY_ICONS[selectedDisaster.severity] || AlertTriangle;
+          const timeInfo = formatRelativeAndIst(selectedDisaster.time);
+          const allDistricts = splitDistricts(selectedDisaster.area, selectedDisaster.districts, 100);
+          const fullDescription =
+            selectedDisaster.message ||
+            (selectedDisaster.place
+              ? `Recorded ${selectedDisaster.type === "tsunami" ? "tsunami-flagged seismic event" : "earthquake"} near ${selectedDisaster.place}.`
+              : "Automated hazard advisory from official feed.");
+
+          return (
+            <motion.div
+              key="disaster-modal-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Details for ${selectedDisaster.title}`}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+              onClick={() => setSelectedDisaster(null)}
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                transition={{ duration: 0.18 }}
+                className={cn(
+                  "glass-card liquid-chrome border border-white/15 max-w-2xl w-full max-h-[85vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl",
+                  sevMeta.borderLeft
+                )}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Header */}
+                <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <HazardIcon className="w-5 h-5 text-sky-400 shrink-0" aria-hidden="true" />
+                      <h3 className="text-base sm:text-lg font-extrabold leading-snug">
+                        {selectedDisaster.title}
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap text-xs">
+                      <span
+                        className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${sevMeta.badge}`}
+                      >
+                        <SevIcon className="w-3 h-3" aria-hidden="true" />
+                        <span>{sevMeta.label}</span>
+                      </span>
+                      {selectedDisaster.affectsUserArea && (
+                        <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-sky-900 text-sky-100 border border-sky-400/60">
+                          Affects your area
+                        </span>
+                      )}
+                      <span className="text-slate-400">Source: {selectedDisaster.source}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDisaster(null)}
+                    aria-label="Close disaster details"
+                    className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Full Description */}
+                <div className="glass-metric p-4 space-y-1.5">
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                    Event Description
+                  </h4>
+                  <p className="text-xs sm:text-sm text-slate-200 leading-relaxed whitespace-pre-line">
+                    {fullDescription}
+                  </p>
+                </div>
+
+                {/* Metadata Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
+                  <div className="glass-metric p-2.5">
+                    <span className="text-[10px] text-slate-400 block">Time (IST)</span>
+                    <strong className="text-slate-100">{timeInfo.relative}</strong>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">{timeInfo.ist}</span>
+                  </div>
+                  <div className="glass-metric p-2.5">
+                    <span className="text-[10px] text-slate-400 block">Distance</span>
+                    <strong className="text-sky-300">
+                      {selectedDisaster.distanceKm != null ? `${selectedDisaster.distanceKm} km` : "Regional"}
+                    </strong>
+                  </div>
+                  {selectedDisaster.magnitude != null && (
+                    <div className="glass-metric p-2.5">
+                      <span className="text-[10px] text-slate-400 block">Magnitude / Depth</span>
+                      <strong className="text-amber-300">
+                        M{selectedDisaster.magnitude} · {selectedDisaster.depthKm ?? "N/A"} km
+                      </strong>
+                    </div>
+                  )}
+                  {selectedDisaster.latitude != null && selectedDisaster.longitude != null && (
+                    <div className="glass-metric p-2.5">
+                      <span className="text-[10px] text-slate-400 block">Coordinates</span>
+                      <strong className="text-slate-100">
+                        {Number(selectedDisaster.latitude).toFixed(2)}°, {Number(selectedDisaster.longitude).toFixed(2)}°
+                      </strong>
+                    </div>
+                  )}
+                </div>
+
+                {/* All Affected Districts */}
+                {allDistricts.visible.length > 0 && (
+                  <div className="space-y-1.5">
+                    <h4 className="text-xs font-bold text-slate-300">Affected Areas / Districts</h4>
+                    <div className="flex flex-wrap gap-1.5 text-[11px]">
+                      {allDistricts.visible.map((d) => (
+                        <span key={d} className="px-2.5 py-0.5 rounded-md bg-white/10 text-slate-200">
+                          {d}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Actionable Guidance */}
+                <div className="glass-metric p-4 space-y-1.5 text-xs leading-relaxed">
+                  <p className="text-slate-100">
+                    <strong className="text-amber-300">What to do: </strong>
+                    {getWhatToDo(selectedDisaster)}
+                  </p>
+                  {selectedDisaster.advice && (
+                    <p className="text-slate-300">{selectedDisaster.advice}</p>
+                  )}
+                </div>
+
+                {/* Modal Footer */}
+                <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleSpeak(selectedDisaster)}
+                      className="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5"
+                    >
+                      {speakingId === selectedDisaster.id ? (
+                        <Square className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>{speakingId === selectedDisaster.id ? "Stop" : t("listenBtn")}</span>
+                    </button>
+                    <a
+                      href="tel:112"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs"
+                    >
+                      <PhoneCall className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Dial 112</span>
+                    </a>
+                  </div>
+
+                  {selectedDisaster.url && (
+                    <a
+                      href={selectedDisaster.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-3d-shimmer text-xs px-4 py-1.5"
+                    >
+                      {selectedDisaster.source === "NDMA SACHET" ? "Open NDMA SACHET →" : "Open USGS Event →"}
+                    </a>
+                  )}
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
     </div>
   );
 }
