@@ -6,11 +6,10 @@ const OFFLINE_MODEL = process.env.OFFLINE_MODEL || "llama3.2:1b";
  * Checks if the local Ollama server is responding
  */
 export async function checkOllamaStatus() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2000);
     const res = await fetch(OLLAMA_TAGS_URL, { signal: controller.signal });
-    clearTimeout(timeout);
 
     if (res.ok) {
       const data = await res.json();
@@ -26,6 +25,8 @@ export async function checkOllamaStatus() {
     }
   } catch (err) {
     // Ollama not reachable
+  } finally {
+    clearTimeout(timeout);
   }
 
   return {
@@ -42,10 +43,13 @@ export async function checkOllamaStatus() {
  * Sends a chat completion prompt to local Ollama LLM
  */
 export async function askOllama({ systemPrompt, userPrompt }) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
   try {
     const response = await fetch(OLLAMA_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
         model: OFFLINE_MODEL,
         messages: [
@@ -75,5 +79,7 @@ export async function askOllama({ systemPrompt, userPrompt }) {
     throw new Error(
       `Local AI is offline or unreachable at ${OLLAMA_URL}. Ensure Ollama is running ('ollama serve') and model '${OFFLINE_MODEL}' is downloaded. Details: ${error.message}`
     );
+  } finally {
+    clearTimeout(timeout);
   }
 }

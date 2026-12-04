@@ -118,7 +118,12 @@ router.post("/ask", async (req, res) => {
 
   // Load weather and location context (from payload or local offline cache)
   const sessionId = req.get("x-session-id")?.trim() || null;
-  const cache = await readOfflineCache();
+  let cache = {};
+  try {
+    cache = await readOfflineCache();
+  } catch (err) {
+    logger.warn({ err: err.message }, "Failed to read offline cache in /ask");
+  }
   let activeForecast = forecast || cache.lastForecast;
   let activeAirQuality = airQuality || cache.lastAirQuality?.data;
   let activeAlerts = alerts;
@@ -128,18 +133,22 @@ router.post("/ask", async (req, res) => {
   let lastUpdated = activeForecast?.fetchedAt || cache.lastForecast?.fetchedAt || "Unknown";
 
   // Auto-detect if user asked about a DIFFERENT city with whole-word geocoding verification
-  const mentionedPlace = await resolveMentionedCity(question, resolvedCityName);
-  if (mentionedPlace) {
-    const liveCityCtx = await fetchCityContextOnTheFly(mentionedPlace.name);
-    if (liveCityCtx) {
-      activeForecast = liveCityCtx.forecast;
-      activeAirQuality = liveCityCtx.airQuality;
-      activeAlerts = liveCityCtx.alerts;
-      resolvedCityName = liveCityCtx.cityLabel;
-      isOfflineWeatherSource = false;
-      lastUpdated = new Date().toISOString();
-      logger.info({ city: resolvedCityName }, "Auto-fetched live weather for mentioned city");
+  try {
+    const mentionedPlace = await resolveMentionedCity(question, resolvedCityName);
+    if (mentionedPlace) {
+      const liveCityCtx = await fetchCityContextOnTheFly(mentionedPlace.name);
+      if (liveCityCtx) {
+        activeForecast = liveCityCtx.forecast;
+        activeAirQuality = liveCityCtx.airQuality;
+        activeAlerts = liveCityCtx.alerts;
+        resolvedCityName = liveCityCtx.cityLabel;
+        isOfflineWeatherSource = false;
+        lastUpdated = new Date().toISOString();
+        logger.info({ city: resolvedCityName }, "Auto-fetched live weather for mentioned city");
+      }
     }
+  } catch (err) {
+    logger.warn({ err: err.message }, "City resolution failed in /ask; continuing with active city");
   }
 
   // Meteorological variables
@@ -325,11 +334,11 @@ Please provide your short, practical advice now:`;
 
     return res.json(payload);
   } catch (offlineError) {
-    console.error("❌ Both online and offline LLMs failed:", offlineError.message);
+    logger.error({ err: offlineError.message }, "Both online and offline LLMs failed");
     return res.status(503).json({
       answer:
         "Unable to generate response. Online network connection is unavailable and local offline Ollama is not running. Please start Ollama ('ollama serve') or reconnect to internet.",
-      error: `Online error: Groq unreachable; Offline error: ${offlineError.message}`,
+      error: "AI services unavailable (cloud unreachable and local Ollama offline).",
       offline: true,
       model: process.env.OFFLINE_MODEL || "llama3.2:1b",
     });

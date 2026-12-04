@@ -137,7 +137,13 @@ export default function WeatherCard({ forecast, city, isOffline, lastUpdated, ai
   const cloudCover = current.cloud_cover;
   const dewPoint = current.dew_point_2m;
 
-  const isFav = favoriteCities.some((f) => f.name.toLowerCase() === (city?.name || "").toLowerCase());
+  const isFav = favoriteCities.some(
+    (f) => f?.name && city?.name && f.name.toLowerCase() === city.name.toLowerCase()
+  );
+  const latVal = Number(city?.latitude ?? 0);
+  const lonVal = Number(city?.longitude ?? 0);
+  const latLabel = `${Math.abs(latVal).toFixed(2)}°${latVal >= 0 ? "N" : "S"}`;
+  const lonLabel = `${Math.abs(lonVal).toFixed(2)}°${lonVal >= 0 ? "E" : "W"}`;
 
   return (
     <div className={`glass-card p-5 sm:p-6 relative overflow-hidden h-full flex flex-col justify-between ${isNight ? "glass-card-night" : ""}`}>
@@ -172,7 +178,7 @@ export default function WeatherCard({ forecast, city, isOffline, lastUpdated, ai
           </div>
 
           <p className="text-xs mt-1 flex items-center flex-wrap gap-2" style={{ color: "var(--muted)" }}>
-            <span>📍 {Number(city?.latitude || 0).toFixed(2)}°N, {Number(city?.longitude || 0).toFixed(2)}°E</span>
+            <span>📍 {latLabel}, {lonLabel}</span>
             <span>·</span>
             <span>🌐 {resolvedTz || "Asia/Kolkata"}</span>
             <span>·</span>
@@ -253,7 +259,7 @@ export default function WeatherCard({ forecast, city, isOffline, lastUpdated, ai
             <span aria-hidden="true">💧</span> {t("humidity")}
           </span>
           <div className="text-2xl font-black text-sky-400 mt-1">
-            {current.relative_humidity_2m}%
+            {current.relative_humidity_2m != null ? `${current.relative_humidity_2m}%` : "—"}
           </div>
         </div>
 
@@ -272,7 +278,8 @@ export default function WeatherCard({ forecast, city, isOffline, lastUpdated, ai
             <span aria-hidden="true">🧭</span> {t("barometer")}
           </span>
           <div className="text-2xl font-black text-emerald-400 mt-1">
-            {Math.round(current.surface_pressure || 1013)} <span className="text-xs font-semibold">hPa</span>
+            {current.surface_pressure != null ? Math.round(current.surface_pressure) : "—"}{" "}
+            <span className="text-xs font-semibold">hPa</span>
           </div>
         </div>
 

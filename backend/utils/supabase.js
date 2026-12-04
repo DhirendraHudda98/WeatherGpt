@@ -32,8 +32,8 @@ export async function logUserQuery({
       {
         session_id: sessionId || null,
         city_name: cityName || "Unknown",
-        latitude: latitude ? Number(latitude) : null,
-        longitude: longitude ? Number(longitude) : null,
+        latitude: latitude != null && Number.isFinite(Number(latitude)) ? Number(latitude) : null,
+        longitude: longitude != null && Number.isFinite(Number(longitude)) ? Number(longitude) : null,
         question,
         ai_answer: aiAnswer,
         model_used: modelUsed || "llama3.2:1b",
@@ -82,8 +82,8 @@ export async function syncForecastToSupabase({ cityName, latitude, longitude, fo
     const { data, error } = await supabase.from("cached_forecasts").insert([
       {
         city_name: cityName || "Unknown",
-        latitude: latitude ? Number(latitude) : null,
-        longitude: longitude ? Number(longitude) : null,
+        latitude: latitude != null && Number.isFinite(Number(latitude)) ? Number(latitude) : null,
+        longitude: longitude != null && Number.isFinite(Number(longitude)) ? Number(longitude) : null,
         forecast_json: forecastJson,
         fetched_at: fetchedAt || new Date().toISOString(),
       },

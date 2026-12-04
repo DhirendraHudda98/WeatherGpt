@@ -198,15 +198,15 @@ export function WeeklyRainfallChart({ daily }) {
 
 // ── 5. 7-Day Maximum and Minimum Temperature Chart ──────────────────────────
 export function WeeklyTempMinMaxChart({ daily }) {
-  if (!daily?.time || !daily?.temperature_2m_max) return null;
+  if (!daily?.time || !daily?.temperature_2m_max || !daily?.temperature_2m_min) return null;
 
   const data = daily.time.map((dateStr, i) => {
-    const d = new Date(dateStr);
-    const dayLabel = d.toLocaleDateString([], { weekday: "short", day: "numeric" });
+    const d = new Date(typeof dateStr === "string" && !dateStr.includes("T") ? `${dateStr}T00:00:00` : dateStr);
+    const dayLabel = Number.isNaN(d.getTime()) ? String(dateStr) : d.toLocaleDateString([], { weekday: "short", day: "numeric" });
     return {
       date: dayLabel,
-      "Max Temp (°C)": daily.temperature_2m_max[i],
-      "Min Temp (°C)": daily.temperature_2m_min[i],
+      "Max Temp (°C)": daily.temperature_2m_max?.[i] ?? null,
+      "Min Temp (°C)": daily.temperature_2m_min?.[i] ?? null,
     };
   });
 

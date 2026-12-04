@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef } from "react";
-import { BrowserRouter, Routes, Route, NavLink } from "react-router-dom";
+import { BrowserRouter, Routes, Route, NavLink, useLocation } from "react-router-dom";
 import { Toaster, toast } from "sonner";
 import { useTheme } from "next-themes";
 import { LayoutGroup, motion, MotionConfig } from "motion/react";
@@ -107,7 +107,7 @@ function MobileBottomNav({ t, alertCount }) {
                   <ItemIcon className="relative z-10 w-4 h-4 shrink-0" aria-hidden="true" />
                   <span className="relative z-10 mt-0.5 truncate max-w-[60px]">{item.label}</span>
                   {item.badge > 0 && (
-                    <span className="relative z-10 absolute top-0.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center justify-center">
+                    <span className="z-10 absolute top-0.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center justify-center">
                       {item.badge}
                     </span>
                   )}
@@ -205,6 +205,8 @@ function Navbar() {
           <div className="flex items-center gap-1 rounded-xl liquid-pill px-2 py-1 min-h-[36px]">
             <Globe className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
             <select
+              id="header-language-select"
+              name="language"
               value={language}
               onChange={(e) => setLanguage(e.target.value)}
               aria-label="Select Language"
@@ -253,6 +255,7 @@ function Navbar() {
 function AppShell() {
   const { t, alerts, isOffline } = useWeatherContext();
   const { resolvedTheme } = useTheme();
+  const location = useLocation();
   const prevOffline = useRef(isOffline);
 
   useEffect(() => {
@@ -290,7 +293,7 @@ function AppShell() {
       />
 
       <main className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6 flex-1 w-full">
-        <ErrorBoundary>
+        <ErrorBoundary key={location.pathname}>
           <Suspense
             fallback={
               <div className="glass-card p-8 text-center text-sm" style={{ color: "var(--muted)" }}>

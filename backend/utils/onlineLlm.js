@@ -84,9 +84,12 @@ export async function askOnlineLLM({ systemPrompt, userPrompt }, retried = false
 }
 
 async function discoverGroqModel(apiKey) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
   try {
     const res = await fetch("https://api.groq.com/openai/v1/models", {
       headers: { Authorization: `Bearer ${apiKey}` },
+      signal: controller.signal,
     });
     if (res.ok) {
       const data = await res.json();
@@ -104,6 +107,8 @@ async function discoverGroqModel(apiKey) {
       const textCandidate = list.find((id) => !id.includes("whisper") && !id.includes("guard"));
       if (textCandidate) return textCandidate;
     }
-  } catch {}
+  } catch {} finally {
+    clearTimeout(timeout);
+  }
   return cachedGroqModel;
 }

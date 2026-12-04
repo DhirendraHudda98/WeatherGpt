@@ -20,7 +20,7 @@ export default function AgroAdvisoryCard({ forecast }) {
     setRewriting(true);
     setAiRewrite(null);
     try {
-      const prompt = `Rewrite this deterministic farm advisory for ${activeCropObj.label} in ${city.name} into 2 short friendly sentences without changing any numbers: Spray: ${advisory.sprayWindow.label}. Irrigation: ${advisory.irrigation}. Harvest: ${advisory.harvest}. Crop tip: ${advisory.cropNote}`;
+      const prompt = `Rewrite this deterministic farm advisory for ${activeCropObj.label} in ${city?.name || "your area"} into 2 short friendly sentences without changing any numbers: Spray: ${advisory.sprayWindow.label}. Irrigation: ${advisory.irrigation}. Harvest: ${advisory.harvest}. Crop tip: ${advisory.cropNote}`;
       const res = await fetch("/api/ask", {
         method: "POST",
         headers: {

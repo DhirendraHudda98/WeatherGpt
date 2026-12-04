@@ -213,7 +213,7 @@ router.get("/weather", async (req, res) => {
   }
 
   const { lat, lon, days: forecastDays, cityName } = parsed.data;
-  const memKey = `${Number(lat).toFixed(2)}:${Number(lon).toFixed(2)}:${forecastDays}`;
+  const memKey = `${Number(lat).toFixed(2)}:${Number(lon).toFixed(2)}:${forecastDays}:${(cityName || "").trim().toLowerCase()}`;
   const memHit = weatherMemCache.get(memKey);
   if (memHit && Date.now() - memHit.ts < WEATHER_MEM_TTL_MS) {
     return res.json(memHit.payload);
@@ -391,13 +391,18 @@ router.get("/air-quality", async (req, res) => {
 
 // ── GET /api/cache-status ───────────────────────────────────────────────────
 router.get("/cache-status", async (_req, res) => {
-  const cacheStatus = await getCacheStatus();
-  const ollamaStatus = await checkOllamaStatus();
+  try {
+    const cacheStatus = await getCacheStatus();
+    const ollamaStatus = await checkOllamaStatus();
 
-  return res.json({
-    ...cacheStatus,
-    ollama: ollamaStatus,
-  });
+    return res.json({
+      ...cacheStatus,
+      ollama: ollamaStatus,
+    });
+  } catch (err) {
+    logger.error({ err: err.message }, "Failed to read cache status");
+    return res.status(500).json({ error: "Failed to read cache status" });
+  }
 });
 
 // ── GET /api/history?lat=28.61&lon=77.23&cityName=Delhi ─────────────────────
@@ -454,6 +459,7 @@ router.get("/history", async (req, res) => {
     let sumMaxTemp = 0;
 
     times.forEach((dateStr, i) => {
+      if (typeof dateStr !== "string" || dateStr.length < 7) return;
       const monthKey = dateStr.slice(0, 7); // YYYY-MM
       const tMax = maxTemps[i];
       const tMin = minTemps[i];
@@ -461,7 +467,9 @@ router.get("/history", async (req, res) => {
 
       if (!monthMap.has(monthKey)) {
         const dt = new Date(dateStr + "T00:00:00");
-        const label = dt.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+        const label = Number.isNaN(dt.getTime())
+          ? monthKey
+          : dt.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
         monthMap.set(monthKey, {
           monthKey,
           month: label,

@@ -147,10 +147,10 @@ export default function CitySearch() {
         setSearchError(null);
       };
       recognition.onresult = (event) => {
-        const spokenCity = event.results[0][0].transcript.replace(/[.,!?]+$/, "").trim();
+        const spokenCity = (event.results?.[0]?.[0]?.transcript || "").replace(/[.,!?]+$/, "").trim();
         setQuery(spokenCity);
         setIsListening(false);
-        runSearch(spokenCity);
+        if (spokenCity) runSearch(spokenCity);
       };
       recognition.onerror = (event) => {
         setIsListening(false);
@@ -169,6 +169,11 @@ export default function CitySearch() {
     }
     return () => {
       if (recognitionRef.current) recognitionRef.current.abort();
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {}
+      }
     };
   }, [langMeta?.speechLocale]);
 
@@ -251,13 +256,16 @@ export default function CitySearch() {
     runSearch(query);
   };
 
-  const isFav = (c) => favoriteCities.some((f) => f.name.toLowerCase() === c.name.toLowerCase());
+  const isFav = (c) =>
+    Boolean(c?.name) && favoriteCities.some((f) => f?.name && f.name.toLowerCase() === c.name.toLowerCase());
 
   return (
     <div className="relative w-full max-w-4xl mx-auto">
       <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1">
           <input
+            id="city-search-input"
+            name="citySearch"
             type="text"
             role="combobox"
             aria-expanded={results.length > 0}
