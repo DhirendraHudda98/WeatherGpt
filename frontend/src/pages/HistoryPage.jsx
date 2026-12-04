@@ -20,28 +20,34 @@ export default function HistoryPage() {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
     fetch(
-      `/api/history?lat=${city.latitude}&lon=${city.longitude}&cityName=${encodeURIComponent(city.name)}`
+      `/api/history?lat=${city.latitude}&lon=${city.longitude}&cityName=${encodeURIComponent(city.name)}`,
+      { signal: controller.signal }
     )
       .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to load 6-month history");
+        let data = null;
+        try {
+          data = await res.json();
+        } catch {
+          throw new Error(`Server returned HTTP ${res.status}`);
+        }
+        if (!res.ok) throw new Error(data?.error || "Failed to load 6-month history");
         return data;
       })
       .then((data) => {
-        if (active) setHistoryData(data);
+        setHistoryData(data);
       })
       .catch((err) => {
-        if (active) setError(err.message);
+        if (err.name !== "AbortError") setError(err.message);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [city.latitude, city.longitude, city.name]);
 
@@ -60,7 +66,7 @@ export default function HistoryPage() {
       // Safe to spray: wind < 15 km/h, rain == 0, rainProb < 35%, temp < 35°C
       let sprayStatus = "SAFE";
       let sprayReason = "Calm & dry";
-      if (rain > 0 || rainProb >= 40) {
+      if (rain > 0 || rainProb >= 35) {
         sprayStatus = "AVOID";
         sprayReason = "Rain wash-off";
       } else if (wind >= 15) {
@@ -245,7 +251,7 @@ export default function HistoryPage() {
           </div>
 
           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
-            {hourlyPlanner.map((slot) => {
+            {hourlyPlanner.map((slot, idx) => {
               const colorClass =
                 slot.sprayStatus === "SAFE"
                   ? "bg-emerald-950/40 border-emerald-700/50 text-emerald-300"
@@ -255,7 +261,7 @@ export default function HistoryPage() {
 
               return (
                 <div
-                  key={slot.hour}
+                  key={`${slot.hour}-${idx}`}
                   className={`border rounded-xl p-2.5 text-center flex flex-col justify-between ${colorClass}`}
                 >
                   <span className="text-xs font-extrabold text-white">{slot.hour}</span>

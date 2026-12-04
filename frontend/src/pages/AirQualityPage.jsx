@@ -65,7 +65,7 @@ function getAqiCategory(aqi) {
 }
 
 export default function AirQualityPage() {
-  const { city, airQualityData, weatherData, isOffline, lastUpdated } = useWeatherContext();
+  const { city, airQualityData, weatherData, isOffline, loading, error, retryWeather } = useWeatherContext();
 
   const current = airQualityData?.current;
   const hourly = airQualityData?.hourly;
@@ -103,11 +103,27 @@ export default function AirQualityPage() {
       </div>
 
       {!current && (
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center text-slate-400">
-          <p className="text-lg">🍃 Loading Air Quality data for {city.name}…</p>
-          <p className="text-xs text-slate-500 mt-1">
-            Data sourced from Open-Meteo European & US Environmental APIs.
-          </p>
+        <div className="glass-card p-8 text-center text-slate-300 space-y-3">
+          {loading ? (
+            <>
+              <p className="text-lg">🍃 Loading Air Quality data for {city.name}…</p>
+              <p className="text-xs text-slate-400">
+                Data sourced from Open-Meteo European &amp; US Environmental APIs.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-base font-bold text-amber-300">
+                ⚠️ Air Quality data unavailable for {city.name}
+              </p>
+              <p className="text-xs text-slate-400">
+                {error || "Unable to reach Open-Meteo Air Quality feed and no cached AQI snapshot exists."}
+              </p>
+              <button type="button" onClick={retryWeather} className="btn-secondary text-xs px-4 py-1.5">
+                🔄 Retry
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -170,7 +186,9 @@ export default function AirQualityPage() {
                   <h3 className="font-bold text-white text-sm">Outdoor Exercise & Work</h3>
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  {aqiValue > 150
+                  {aqiValue == null
+                    ? "AQI sensor reading is currently unavailable for this location."
+                    : aqiValue > 150
                     ? "Air quality is unhealthy. Avoid heavy outdoor exertion and limit peak-hour agricultural labor."
                     : aqiValue > 100
                     ? "Moderate pollution. Sensitive groups should reduce prolonged outdoor labor."
@@ -178,7 +196,12 @@ export default function AirQualityPage() {
                 </p>
               </div>
               <div className="mt-3 pt-2 border-t border-slate-800 text-[11px] font-semibold text-amber-300">
-                Advice: {aqiValue > 150 ? "Stay indoors when possible" : "Normal outdoor activity"}
+                Advice:{" "}
+                {aqiValue == null
+                  ? "Data unavailable"
+                  : aqiValue > 150
+                  ? "Stay indoors when possible"
+                  : "Normal outdoor activity"}
               </div>
             </div>
 
@@ -190,9 +213,11 @@ export default function AirQualityPage() {
                   <h3 className="font-bold text-white text-sm">Respiratory Mask Advisory</h3>
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  {pm25 > 50 || aqiValue > 150
+                  {pm25 == null && aqiValue == null
+                    ? "Particulate matter (PM2.5) reading is currently unavailable."
+                    : (pm25 ?? 0) > 50 || (aqiValue ?? 0) > 150
                     ? "PM2.5 particles are elevated. N95 or KN95 respirators strongly advised for all outdoor workers."
-                    : pm25 > 30
+                    : (pm25 ?? 0) > 30
                     ? "Sensitive individuals (asthma, elderly, children) should wear a protective mask."
                     : "Low particulate matter. Masks are not required for general air quality."}
                 </p>

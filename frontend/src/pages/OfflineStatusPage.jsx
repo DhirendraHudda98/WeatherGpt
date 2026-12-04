@@ -21,8 +21,17 @@ export default function OfflineStatusPage() {
           question: "Test verification: summarize current offline advisory rules in one sentence.",
         }),
       });
-      const data = await res.json();
-      setAiTestResult(data);
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        throw new Error(`Server returned HTTP ${res.status}`);
+      }
+      if (!res.ok) {
+        setAiTestResult({ error: data?.error || `HTTP ${res.status}` });
+      } else {
+        setAiTestResult(data);
+      }
     } catch (err) {
       setAiTestResult({ error: err.message });
     } finally {
@@ -151,6 +160,7 @@ export default function OfflineStatusPage() {
           </div>
 
           <button
+            type="button"
             onClick={testOfflineLLM}
             disabled={testingAi}
             className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs sm:text-sm transition-all disabled:opacity-50"
@@ -178,7 +188,11 @@ export default function OfflineStatusPage() {
             ) : (
               <div>
                 <div className="flex items-center justify-between font-bold text-emerald-400 mb-1">
-                  <span>✅ Local LLM Responded Successfully (Offline)</span>
+                  <span>
+                    {aiTestResult.offline
+                      ? "✅ Local LLM Responded Successfully (Offline)"
+                      : "✅ AI Responded Successfully (Online Cloud)"}
+                  </span>
                   <span className="text-slate-400 font-normal">Model: {aiTestResult.model}</span>
                 </div>
                 <p className="text-slate-100">{aiTestResult.answer}</p>
