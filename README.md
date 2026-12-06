@@ -1,6 +1,6 @@
 # WeatherGPT — Offline-First AI Weather, Disaster & Agro Advisory System
 
-WeatherGPT is a software-only, offline-first weather intelligence, disaster screening, and agricultural advisory platform built with **React 18 + Vite**, **Node.js + Express**, **Open-Meteo**, **USGS & GDACS**, **Groq Cloud LLM** with **automatic local Ollama (`llama3.2:1b`) fallback**, and optional **Supabase PostgreSQL** logging.
+WeatherGPT is a software-only, offline-first weather intelligence, disaster screening, and agricultural advisory platform built with **React 18 + Vite**, **Node.js + Express**, **Open-Meteo**, **USGS & NDMA SACHET**, **Groq Cloud LLM** with **automatic local Ollama (`llama3.2:1b`) fallback**, and optional **Supabase PostgreSQL** logging.
 
 ---
 
@@ -8,7 +8,7 @@ WeatherGPT is a software-only, offline-first weather intelligence, disaster scre
 
 - **Online-First with Offline Fallback**: Queries live Open-Meteo APIs when connected and automatically falls back to an atomic, multi-city JSON cache (`backend/offlineCache.json`, max 20 cities, 24h TTL) plus a `vite-plugin-pwa` Workbox service worker (`StaleWhileRevalidate` for `/api/weather`, `/api/air-quality`, `/api/disasters`, `/api/india-alerts`).
 - **Hybrid AI Assistant (`POST /api/ask`)**: Prioritizes Groq Cloud LLM (`GROQ_MODEL` with automatic model discovery) and seamlessly falls back to local Ollama (`llama3.2:1b`) offline. Supports optional Server-Sent Events (`stream: true`), crop-aware prompts, and whole-word geocoding verification for cities mentioned in questions.
-- **Earthquake, Tsunami & Disaster Screening (`GET /api/disasters`, `/alerts?tab=disasters`)**: Aggregates USGS M4.5+ earthquakes and GDACS cyclone/flood/volcano/drought/wildfire events across India and the northern Indian Ocean, with automated **Tsunami Watch (screening)** rules and in-session browser notifications.
+- **Earthquake, Tsunami, Flood & India Disaster Alerts (`GET /api/disasters`, `/alerts?tab=disasters`)**: Aggregates USGS M4.5+ earthquakes (with tsunami flag), official India NDMA SACHET CAP alerts, and Open-Meteo 7-day river discharge/flood outlooks, with 300 km radius + neighbouring-state relevance filtering and a click-to-open detail modal.
 - **Pan-India 18-Hub Weather Alerts (`GET /api/india-alerts`, `/alerts`)**: Evaluates 10 deterministic weather/AQI hazard rules (`backend/utils/alerts.js`) with Grid and `d3-geo` SVG Map views, 48h sparklines, and URL-synced filters.
 - **Live Weather & Air-Quality Map (`WeatherMap`)**: React-Leaflet + OpenStreetMap base map with Open-Meteo live telemetry, NO2-coded AQI circles, and optional OpenWeatherMap tile layers (`VITE_OWM_KEY`).
 - **6-Month Climate History & 24h Spray Planner (`/history`)**: 180-day Open-Meteo Archive trends and deterministic `SAFE` / `CAUTION` / `AVOID` spray windows.
@@ -31,7 +31,7 @@ flowchart TD
 
     WeatherRoutes --> OpenMeteo["Open-Meteo Forecast / AQ / Geo / Archive"]
     WeatherRoutes --> OWM["OpenWeatherMap Air Pollution (/api/air)"]
-    DisasterRoutes --> Feeds["USGS Earthquakes & GDACS Events"]
+    DisasterRoutes --> Feeds["USGS Earthquakes, NDMA SACHET & Open-Meteo Flood"]
     AIRoutes --> Groq["Groq Cloud (LLM + Whisper)"]
     AIRoutes --> Ollama["Local Ollama (llama3.2:1b :11434)"]
 
@@ -111,7 +111,7 @@ npm run dev
 | `GET /api/air` | `lat`, `lon` | Optional OpenWeatherMap `air_pollution` proxy |
 | `GET /api/history` | `lat`, `lon`, `cityName` | 180-day climate archive + monthly summary |
 | `GET /api/india-alerts` | — | Batched 18-hub Pan-India alert scan + 48h sparklines |
-| `GET /api/disasters` | `lat` (opt), `lon` (opt), `refresh` | USGS + GDACS regional hazards & tsunami screening |
+| `GET /api/disasters` | `lat`, `lon`, `radiusKm` (opt), `state` (opt), `city` (opt) | USGS earthquakes/tsunami + NDMA SACHET + Open-Meteo Flood |
 | `GET /api/cache-status` | — | Local cache flags + Ollama reachability |
 | `POST /api/ask` | `question`, `language`, `crop`, `stream`, `city`, `forecast` | Hybrid Groq -> Ollama AI advisory (JSON or SSE) |
 | `POST /api/transcribe` | `audioBase64` (<=~5MB), `mimeType`, `language` | Groq Whisper audio transcription |
