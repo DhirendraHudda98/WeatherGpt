@@ -213,8 +213,35 @@ export default function DisasterPanel({ city }) {
       <div className="glass-card px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
         <div className="flex items-center gap-2 min-w-0">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
-          <span className="font-medium truncate">
-            Automated awareness only — follow official NDMA, IMD &amp; INCOIS warnings.
+          <span className="font-medium">
+            Automated awareness only — follow official{" "}
+            <a
+              href="https://ndma.gov.in/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sky-400 underline hover:text-sky-300 font-semibold"
+            >
+              NDMA
+            </a>
+            ,{" "}
+            <a
+              href="https://mausam.imd.gov.in/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sky-400 underline hover:text-sky-300 font-semibold"
+            >
+              IMD
+            </a>{" "}
+            &amp;{" "}
+            <a
+              href="https://incois.gov.in/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sky-400 underline hover:text-sky-300 font-semibold"
+            >
+              INCOIS
+            </a>{" "}
+            warnings.
           </span>
           <button
             type="button"
