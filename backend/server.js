@@ -13,15 +13,25 @@ import { getCacheStatus } from "./utils/cache.js";
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+if (process.env.VERCEL) {
+  app.set("trust proxy", 1);
+}
+
 app.use(httpLogger);
 
 // ── Security Headers & CORS Allow-List ──────────────────────────────────────
 app.use(helmet());
 
-const allowedOrigins = (process.env.CORS_ORIGINS || "http://localhost:5173")
-  .split(",")
-  .map((o) => o.trim())
-  .filter(Boolean);
+const allowedOrigins = [
+  ...(process.env.CORS_ORIGINS || "http://localhost:5173")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean),
+  ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
+  ...(process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`]
+    : []),
+];
 
 app.use(
   cors({
@@ -118,7 +128,7 @@ app.use((err, _req, res, _next) => {
   });
 });
 
-if (process.env.NODE_ENV !== "test") {
+if (!process.env.VERCEL && process.env.NODE_ENV !== "test") {
   app.listen(PORT, () => {
     logger.info({ port: PORT }, "WeatherGPT Backend listening");
   });

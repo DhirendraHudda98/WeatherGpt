@@ -6,7 +6,9 @@ import { logger } from "./logger.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const DEFAULT_CACHE_FILE = path.join(__dirname, "..", "offlineCache.json");
+export const DEFAULT_CACHE_FILE = process.env.VERCEL
+  ? path.join("/tmp", "offlineCache.json")
+  : path.join(__dirname, "..", "offlineCache.json");
 export const MAX_CITIES = 20;
 export const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
